@@ -1,0 +1,13 @@
+Kuro IDE v0.6.0 — Términos y Condiciones de Uso
+
+1. Uso del software
+Kuro es un entorno de desarrollo ligero para Windows, diseñado para ejecutarse de forma local. Se proporciona «tal cual», sin garantías expresas ni implícitas.
+
+2. Privacidad y telemetría
+Kuro no recopila telemetría, no envía datos de uso a servidores externos y no descarga extensiones ni actualizaciones de forma automática.
+
+3. Inteligencia Artificial y servicios externos
+Las funciones de IA en la nube están desactivadas por defecto. Si decides configurar un proveedor externo, las claves se almacenan únicamente en el Administrador de credenciales de Windows y las peticiones se realizan directamente al proveedor que elijas.
+
+4. Responsabilidad
+Eres responsable del código, comandos y configuraciones que ejecutes desde el editor, la terminal o el agente integrado.

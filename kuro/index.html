@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kuro</title>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased selection:bg-surface-subtle selection:text-on-surface h-screen overflow-hidden">
+  <!-- Background Layer (Image / GIF / ASCII Canvas) -->
+  <div id="kuro-bg-layer" aria-hidden="true" class="fixed inset-0 z-0 pointer-events-none overflow-hidden">
+    <img id="kuro-bg-image" alt="" class="hidden absolute inset-0 w-full h-full object-cover transition-opacity duration-300" />
+    <canvas id="kuro-bg-canvas" class="hidden absolute inset-0 w-full h-full"></canvas>
+  </div>
+
+  <div class="kuro-shell relative z-10 h-screen flex flex-col bg-surface text-on-surface overflow-hidden">
+
+    <!-- 1. TOP BAR (Barra integrada de code.html con 9 menús + Command Palette + controles) -->
+    <header data-tauri-drag-region class="h-[36px] bg-surface-paper border-b border-hairline px-3 flex items-center justify-between gap-4 shrink-0 relative z-40 select-none">
+      <!-- Left: 9 Minimalist Menus -->
+      <nav aria-label="Application menu" class="flex items-center gap-0.5 shrink-0">
+        <div class="relative flex items-center pr-2 mr-1 border-r border-hairline">
+          <button type="button" data-menu-trigger="ide" class="menu-btn btn-tactile flex items-center gap-1.5 px-2 py-1 rounded text-on-surface hover:bg-surface-subtle">
+            <span class="w-2 h-2 rounded-full bg-primary inline-block" aria-hidden="true"></span>
+            <span class="font-label text-label-md tracking-tight">Kuro</span>
+          </button>
+        </div>
+        <button type="button" data-menu-trigger="file" class="menu-btn btn-tactile px-2 py-1 rounded text-slate-ink hover:text-on-surface hover:bg-surface-subtle font-label text-label-sm">File</button>
+        <button type="button" data-menu-trigger="edit" class="menu-btn btn-tactile px-2 py-1 rounded text-slate-ink hover:text-on-surface hover:bg-surface-subtle font-label text-label-sm">Edit</button>
+        <button type="button" data-menu-trigger="selection" class="menu-btn btn-tactile px-2 py-1 rounded text-slate-ink hover:text-on-surface hover:bg-surface-subtle font-label text-label-sm">Selection</button>
+        <button type="button" data-menu-trigger="view" class="menu-btn btn-tactile px-2 py-1 rounded text-slate-ink hover:text-on-surface hover:bg-surface-subtle font-label text-label-sm">View</button>
+        <button type="button" data-menu-trigger="go" class="menu-btn btn-tactile px-2 py-1 rounded text-slate-ink hover:text-on-surface hover:bg-surface-subtle font-label text-label-sm">Go</button>
+        <button type="button" data-menu-trigger="run" class="menu-btn btn-tactile px-2 py-1 rounded text-slate-ink hover:text-on-surface hover:bg-surface-subtle font-label text-label-sm">Run</button>
+        <button type="button" data-menu-trigger="window" class="menu-btn btn-tactile px-2 py-1 rounded text-slate-ink hover:text-on-surface hover:bg-surface-subtle font-label text-label-sm">Window</button>
+        <button type="button" data-menu-trigger="help" class="menu-btn btn-tactile px-2 py-1 rounded text-slate-ink hover:text-on-surface hover:bg-surface-subtle font-label text-label-sm">Help</button>
+      </nav>
+
+      <!-- Center: Translucent Capsule Command Palette -->
+      <div data-tauri-drag-region class="flex-1 max-w-md flex justify-center">
+        <button id="open-palette-btn" type="button" class="palette-capsule btn-tactile w-full max-w-sm flex items-center justify-between gap-2 px-3 py-1 rounded-full bg-surface/85 backdrop-blur-md border border-hairline hover:border-slate-ink">
+          <span class="flex items-center gap-2 text-slate-ink">
+            <span class="material-symbols-outlined text-[14px]" aria-hidden="true">search</span>
+            <span class="font-label text-label-sm">Search files or agent actions...</span>
+          </span>
+          <span class="font-telemetry text-telemetry text-slate-ink">Ctrl+Shift+P</span>
+        </button>
+      </div>
+
+      <!-- Right: Discreet Dock & Theme Controls -->
+      <div class="flex items-center gap-2 shrink-0">
+        <div class="flex items-center gap-1">
+          <button id="toggle-theme-btn" type="button" title="Toggle Theme: Editorial / Tinta Nocturna (Ctrl+K Ctrl+T)" class="icon-btn btn-tactile w-6 h-6 rounded flex items-center justify-center text-slate-ink hover:text-on-surface hover:bg-surface-subtle">
+            <span id="theme-icon" class="material-symbols-outlined text-[15px]" aria-hidden="true">dark_mode</span>
+          </button>
+          <span class="w-px h-3.5 bg-hairline mx-0.5" aria-hidden="true"></span>
+          <button id="toggle-left-dock" type="button" aria-label="Toggle Left Drawer" aria-pressed="false" title="Toggle Explorer Drawer (Ctrl+B)" class="icon-btn btn-tactile w-6 h-6 rounded flex items-center justify-center text-slate-ink hover:text-on-surface hover:bg-surface-subtle">
+            <span class="material-symbols-outlined text-[15px]" aria-hidden="true">dock_to_right</span>
+          </button>
+          <button id="toggle-split-btn" type="button" aria-label="Toggle Split View" aria-pressed="false" title="Toggle Split Editor" class="icon-btn btn-tactile w-6 h-6 rounded flex items-center justify-center text-slate-ink hover:text-on-surface hover:bg-surface-subtle">
+            <span class="material-symbols-outlined text-[15px]" aria-hidden="true">vertical_split</span>
+          </button>
+          <button id="toggle-bottom-dock" type="button" aria-label="Toggle Bottom Dock" aria-pressed="false" title="Toggle Bottom Dock (Ctrl+J)" class="icon-btn btn-tactile w-6 h-6 rounded flex items-center justify-center text-slate-ink hover:text-on-surface hover:bg-surface-subtle">
+            <span class="material-symbols-outlined text-[15px]" aria-hidden="true">dock_to_bottom</span>
+          </button>
+          <button id="toggle-right-dock" type="button" aria-label="Toggle Right Agent Workspace" aria-pressed="true" title="Toggle Kuro Autonomous Workspace (Ctrl+Alt+B)" class="icon-btn is-active btn-tactile w-6 h-6 rounded flex items-center justify-center text-on-surface bg-surface-subtle">
+            <span class="material-symbols-outlined text-[15px]" aria-hidden="true">dock_to_left</span>
+          </button>
+        </div>
+        <span class="w-px h-3.5 bg-hairline mx-0.5" aria-hidden="true"></span>
+        <div class="flex items-center gap-1">
+          <button id="win-min" type="button" aria-label="Minimize" title="Minimize" class="icon-btn btn-tactile w-6 h-6 rounded flex items-center justify-center text-slate-ink hover:text-on-surface hover:bg-surface-subtle"><span class="material-symbols-outlined text-[15px]" aria-hidden="true">remove</span></button>
+          <button id="win-max" type="button" aria-label="Maximize" title="Maximize" class="icon-btn btn-tactile w-6 h-6 rounded flex items-center justify-center text-slate-ink hover:text-on-surface hover:bg-surface-subtle"><span class="material-symbols-outlined text-[15px]" aria-hidden="true">crop_square</span></button>
+          <button id="win-close" type="button" aria-label="Close window" title="Close window" class="icon-btn btn-tactile w-6 h-6 rounded flex items-center justify-center text-slate-ink hover:text-on-surface hover:bg-surface-subtle"><span class="material-symbols-outlined text-[15px]" aria-hidden="true">close</span></button>
+        </div>
+      </div>
+      <!-- Animated Floating Dropdown Menu -->
+      <div id="menu-dropdown" role="menu" class="menu-dropdown fixed min-w-[240px] py-1.5 bg-surface/95 backdrop-blur-md border border-hairline rounded-md shadow-lg z-50"></div>
+    </header>
+    <!-- 2. MAIN WORKSPACE (Estética limpia 50/50 de 1.html) -->
+    <div class="flex-1 flex min-h-0 overflow-hidden">
+
+      <!-- Slim 40px Explorer Rail with Animated Indicator -->
+      <aside aria-label="Explorer rail" class="w-[40px] shrink-0 bg-surface-paper border-r border-hairline flex flex-col items-center py-3 gap-2 select-none relative">
+        <span id="rail-indicator" class="rail-indicator" aria-hidden="true"></span>
+        <button type="button" data-rail-tab="explorer" title="Project Explorer" class="rail-btn is-active btn-tactile w-7 h-7 rounded flex items-center justify-center text-on-surface">
+          <span class="material-symbols-outlined text-[16px]">folder_open</span>
+        </button>
+        <button type="button" data-rail-tab="git" title="Source Control (Git)" class="rail-btn btn-tactile w-7 h-7 rounded flex items-center justify-center text-slate-ink hover:text-on-surface">
+          <span class="material-symbols-outlined text-[16px]">commit</span>
+        </button>
+        <button type="button" data-rail-tab="outline" title="Outline Symbols" class="rail-btn btn-tactile w-7 h-7 rounded flex items-center justify-center text-slate-ink hover:text-on-surface">
+          <span class="material-symbols-outlined text-[16px]">account_tree</span>
+        </button>
+        <button type="button" data-rail-tab="diagnostics" title="Diagnostics" class="rail-btn relative btn-tactile w-7 h-7 rounded flex items-center justify-center text-slate-ink hover:text-on-surface relative">
+          <span class="material-symbols-outlined text-[16px]">error_outline</span>
+          <span id="diagnostics-dot" class="hidden w-1.5 h-1.5 rounded-full bg-vermilion absolute top-1 right-1"></span>
+        </button>
+        <button type="button" data-rail-tab="search" title="Find in Project (Ctrl+Shift+F)" class="rail-btn btn-tactile w-7 h-7 rounded flex items-center justify-center text-slate-ink hover:text-on-surface">
+          <span class="material-symbols-outlined text-[16px]">search</span>
+        </button>
+        <button type="button" id="rail-terminal-btn" title="Toggle Terminal / Debugger (Ctrl+J)" class="btn-tactile w-7 h-7 rounded flex items-center justify-center text-slate-ink hover:text-on-surface hover:bg-surface-subtle mt-auto">
+          <span class="material-symbols-outlined text-[16px]">terminal</span>
+        </button>
+      </aside>
+
+      <!-- Smoothly Animated Collapsible Left Drawer -->
+      <aside id="left-dock" class="drawer-panel shrink-0 bg-surface-paper border-hairline flex flex-col justify-between overflow-hidden select-none">
+        <div class="w-full min-w-[200px] flex flex-col flex-1 min-h-0">
+          <div class="px-3 py-2 border-b border-hairline-subtle flex items-center justify-between">
+            <span id="drawer-title" class="font-telemetry text-telemetry text-slate-ink uppercase">01. EXPLORER</span>
+            <button id="close-drawer-btn" type="button" class="btn-tactile text-slate-ink hover:text-on-surface p-0.5 rounded">
+              <span class="material-symbols-outlined text-[14px]">close</span>
+            </button>
+          </div>
+
+          <div id="rail-panel-explorer" class="p-2 flex-1 overflow-auto">
+            <div id="file-tree"></div>
+          </div>
+
+          <div id="rail-panel-git" class="hidden p-3 flex-1 min-h-0 flex flex-col gap-2">
+            <div class="flex items-center justify-between gap-1">
+              <button id="git-branch" type="button" title="Switch branch" class="font-telemetry text-telemetry text-slate-ink hover:text-on-surface truncate text-left">NO FOLDER</button>
+              <span id="git-actions-state" class="font-telemetry text-telemetry text-slate-ink"></span>
+            </div>
+            <div id="git-controls" class="hidden flex flex-col gap-2">
+              <textarea id="git-message" rows="2" aria-label="Commit message" placeholder="Commit message (Ctrl+Enter)" class="w-full resize-none rounded border border-hairline bg-surface px-2 py-1 font-body text-body-sm text-on-surface focus:ring-0 focus:border-slate-ink"></textarea>
+              <button id="git-commit" type="button" class="btn-tactile w-full py-1 rounded-full bg-primary text-on-primary hover:opacity-90 font-label text-label-sm">Commit</button>
+              <div class="flex items-center gap-1">
+                <button id="git-pull" type="button" title="Pull (fast-forward only)" class="toggle-chip">↓</button>
+                <button id="git-push" type="button" title="Push" class="toggle-chip">↑</button>
+                <button id="git-history" type="button" class="toggle-chip">History</button>
+                <button id="git-refresh" type="button" title="Refresh" class="toggle-chip">⟳</button>
+              </div>
+            </div>
+            <div id="git-list" class="flex-1 min-h-0 overflow-y-auto"></div>
+          </div>
+
+          <div id="rail-panel-outline" class="hidden p-3 flex-1 overflow-y-auto">
+            <p id="outline-title" class="font-telemetry text-telemetry text-slate-ink mb-2 truncate">SYMBOLS</p>
+            <div id="outline-list" class="flex flex-col gap-1 font-code text-code-sm"></div>
+          </div>
+
+          <div id="rail-panel-diagnostics" class="hidden p-3 flex-1 overflow-y-auto">
+            <p id="diagnostics-title" class="font-telemetry text-telemetry text-slate-ink mb-2">LSP · NOT RUNNING</p>
+            <div id="diagnostics-list"></div>
+          </div>
+
+          <div id="rail-panel-search" class="hidden p-2 flex-1 min-h-0 flex flex-col gap-2">
+            <input id="search-input" type="text" aria-label="Search in project" placeholder="Search in project..." class="w-full rounded border border-hairline bg-surface px-2 py-1 font-code text-code-sm text-on-surface focus:ring-0 focus:border-slate-ink">
+            <div class="flex items-center gap-1">
+              <button id="search-case" type="button" aria-pressed="false" title="Match case" class="toggle-chip">Aa</button>
+              <button id="search-regex" type="button" aria-pressed="false" title="Regular expression" class="toggle-chip">.*</button>
+              <span id="search-summary" class="ml-auto font-telemetry text-telemetry text-slate-ink"></span>
+            </div>
+            <div class="flex items-center gap-1">
+              <input id="replace-input" type="text" aria-label="Replace with" placeholder="Replace with..." class="min-w-0 flex-1 rounded border border-hairline bg-surface px-2 py-1 font-code text-code-sm text-on-surface focus:ring-0 focus:border-slate-ink">
+              <button id="replace-all" type="button" title="Replace in all files" class="toggle-chip">All</button>
+            </div>
+            <div id="search-results" class="flex-1 min-h-0 overflow-y-auto"></div>
+          </div>
+
+          <!-- Integrated Apple Music Player at bottom of Explorer -->
+          <div id="kuro-music-bar" class="music-bar-capsule hidden flex-col gap-2 shrink-0 border-t border-hairline-subtle p-2.5">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <div class="w-11 h-11 rounded-lg shrink-0 bg-surface-subtle flex items-center justify-center overflow-hidden">
+                <img id="music-bar-art" class="hidden w-full h-full object-cover" alt="" />
+                <svg id="music-bar-art-fallback" class="w-5 h-5 text-slate-ink" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle>
+                </svg>
+              </div>
+              <div class="min-w-0 flex-1">
+                <p id="music-bar-title" class="font-label text-[12px] font-semibold text-on-surface truncate leading-tight">Nothing playing</p>
+                <p id="music-bar-subtitle" class="font-body text-[10.5px] text-slate-ink truncate mt-0.5">Open Apple Music to connect</p>
+              </div>
+            </div>
+            <div class="flex items-center justify-center gap-2">
+              <button type="button" id="music-bar-prev" class="icon-btn btn-tactile w-7 h-7 rounded-full flex items-center justify-center text-slate-ink hover:text-on-surface hover:bg-surface-subtle cursor-pointer" title="Previous">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
+              </button>
+              <button type="button" id="music-bar-toggle" class="btn-tactile w-8 h-8 rounded-full bg-primary text-on-primary flex items-center justify-center hover:opacity-90 cursor-pointer" title="Play / Pause">
+                <svg id="music-bar-play-icon" class="w-4 h-4 translate-x-[0.5px]" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                <svg id="music-bar-pause-icon" class="hidden w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>
+              </button>
+              <button type="button" id="music-bar-next" class="icon-btn btn-tactile w-7 h-7 rounded-full flex items-center justify-center text-slate-ink hover:text-on-surface hover:bg-surface-subtle cursor-pointer" title="Next">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+              </button>
+            </div>
+            <div class="w-full h-[2px] rounded-full bg-surface-subtle overflow-hidden">
+              <div id="music-bar-progress" class="h-full bg-primary transition-all duration-500" style="width:0%"></div>
+            </div>
+          </div>
+        </div>
+      </aside>
+      <div id="left-dock-resizer" role="separator" aria-orientation="vertical" aria-label="Resize explorer panel" title="Drag to resize (double-click to reset)" class="dock-resizer dock-resizer-left shrink-0"></div>
+
+      <div class="flex-1 min-w-0 flex flex-col border-r border-hairline bg-surface overflow-hidden">
+        <main class="flex-1 min-h-0 flex flex-col overflow-hidden">
+          <div class="px-5 pt-3 border-b border-hairline-subtle flex items-center justify-between gap-4 shrink-0 select-none">
+            <div id="editor-tabs-bar" class="relative flex items-center gap-5 min-w-0 overflow-x-auto">
+              <span id="editor-tab-indicator" class="tab-indicator" aria-hidden="true"></span>
+            </div>
+            <span class="font-telemetry text-telemetry text-slate-ink pb-2.5 shrink-0">TARGET BUFFER</span>
+          </div>
+
+          <div id="editor-split-grid" class="flex-1 min-h-0 flex overflow-hidden">
+            <section class="flex-1 min-w-0 min-h-0 flex flex-col">
+              <div id="welcome" class="flex-1 min-h-0 flex flex-col items-center justify-center gap-3 select-none">
+                <span class="w-3 h-3 rounded-full bg-primary inline-block" aria-hidden="true"></span>
+                <p class="font-title text-title-sm text-on-surface">Kuro</p>
+                <div class="flex flex-col gap-1.5 w-64">
+                  <button type="button" data-command="file.openFolder" class="welcome-action"><span>Open Folder...</span><span>Ctrl+K Ctrl+O</span></button>
+                  <button type="button" data-command="file.open" class="welcome-action"><span>Open File...</span><span>Ctrl+O</span></button>
+                  <button type="button" data-command="file.new" class="welcome-action"><span>New File</span><span>Ctrl+N</span></button>
+                </div>
+              </div>
+              <div id="editor-primary" class="editor-host hidden flex-1 min-h-0"></div>
+              <div class="px-5 py-2 flex items-center justify-between gap-4 select-none shrink-0">
+                <span id="buffer-status" class="font-telemetry text-telemetry text-slate-ink truncate">NO FILE</span>
+                <span class="font-telemetry text-telemetry text-slate-muted shrink-0">CLICK GUTTER FOR BREAKPOINT</span>
+              </div>
+            </section>
+
+            <section id="split-pane" class="split-pane border-hairline bg-surface overflow-hidden flex flex-col">
+              <div class="flex-1 min-h-0 min-w-[280px] flex flex-col">
+                <div class="flex items-center justify-between gap-3 px-5 pt-3 pb-2 border-b border-hairline-subtle">
+                  <span id="split-name" class="font-code text-code-sm text-on-surface truncate">No file</span>
+                  <span class="font-telemetry text-telemetry text-slate-ink shrink-0">SPLIT VIEW</span>
+                </div>
+                <div id="editor-split" class="editor-host flex-1 min-h-0"></div>
+                <div id="md-preview" class="hidden flex-1 min-h-0 overflow-auto px-5 py-3 select-text"></div>
+              </div>
+            </section>
+          </div>
+        </main>
+
+        <!-- Smoothly Collapsible Bottom Dock (Terminal / Debugger / Problems) -->
+        <section id="bottom-dock" class="bottom-dock-panel bg-surface-paper border-hairline shrink-0">
+          <div class="overflow-hidden">
+            <div id="dock-resize" title="Drag to resize" class="dock-resize"></div>
+            <div class="px-4 border-b border-hairline-subtle flex items-center justify-between select-none">
+              <div id="bottom-tabs-bar" class="relative flex items-center gap-5">
+                <button type="button" data-bottom-tab="terminal" class="bottom-tab py-2 font-label text-label-sm text-on-surface">Terminal</button>
+                <button type="button" data-bottom-tab="debugger" class="bottom-tab py-2 font-label text-label-sm text-slate-ink hover:text-on-surface">Debugger</button>
+                <button type="button" data-bottom-tab="problems" class="bottom-tab py-2 font-label text-label-sm text-slate-ink hover:text-on-surface">Problems</button>
+                <span id="bottom-tab-indicator" class="tab-indicator" aria-hidden="true"></span>
+              </div>
+              <div id="terminal-sessions" class="flex items-center gap-1 ml-auto mr-2 min-w-0 overflow-x-auto"></div>
+              <div id="debug-controls" class="hidden items-center gap-1">
+                <button type="button" data-command="run.continue" disabled title="Continue (F5)" aria-label="Continue" class="debug-btn icon-btn w-6 h-6 inline-flex items-center justify-center rounded text-slate-ink hover:text-on-surface hover:bg-surface-subtle"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">play_arrow</span></button>
+                <button type="button" data-command="run.pause" disabled title="Pause" aria-label="Pause" class="debug-btn icon-btn w-6 h-6 inline-flex items-center justify-center rounded text-slate-ink hover:text-on-surface hover:bg-surface-subtle"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">pause</span></button>
+                <button type="button" data-command="run.stepOver" disabled title="Step Over (F10)" aria-label="Step Over" class="debug-btn icon-btn w-6 h-6 inline-flex items-center justify-center rounded text-slate-ink hover:text-on-surface hover:bg-surface-subtle"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">redo</span></button>
+                <button type="button" data-command="run.stepInto" disabled title="Step Into (Ctrl+F11)" aria-label="Step Into" class="debug-btn icon-btn w-6 h-6 inline-flex items-center justify-center rounded text-slate-ink hover:text-on-surface hover:bg-surface-subtle"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">south_east</span></button>
+                <button type="button" data-command="run.stepOut" disabled title="Step Out (Shift+F11)" aria-label="Step Out" class="debug-btn icon-btn w-6 h-6 inline-flex items-center justify-center rounded text-slate-ink hover:text-on-surface hover:bg-surface-subtle"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">north_east</span></button>
+                <button type="button" data-command="run.restart" disabled title="Restart" aria-label="Restart" class="debug-btn icon-btn w-6 h-6 inline-flex items-center justify-center rounded text-slate-ink hover:text-on-surface hover:bg-surface-subtle"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">refresh</span></button>
+                <button type="button" data-command="run.stop" disabled title="Stop (Shift+F5)" aria-label="Stop" class="debug-btn icon-btn w-6 h-6 inline-flex items-center justify-center rounded text-slate-ink hover:text-on-surface hover:bg-surface-subtle"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">stop</span></button>
+              </div>
+            </div>
+            <div id="bottom-panel-terminal" class="px-3 pt-1"><div id="terminal-hosts"></div></div>
+            <div id="bottom-panel-debugger" class="hidden px-4 py-2">
+              <div class="debug-grid">
+                <div class="debug-col"><p id="debug-status" class="font-telemetry text-telemetry text-slate-ink truncate">NOT RUNNING</p><div id="debug-stack" class="debug-scroll"></div></div>
+                <div class="debug-col"><p class="font-telemetry text-telemetry text-slate-ink">VARIABLES</p><div id="debug-variables" class="debug-scroll"></div></div>
+                <div class="debug-col"><p class="font-telemetry text-telemetry text-slate-ink">CONSOLE</p><div id="debug-console" class="debug-scroll" role="log"></div><input id="debug-input" type="text" disabled spellcheck="false" aria-label="Evaluate expression" placeholder="Evaluate expression..." class="debug-input"></div>
+              </div>
+            </div>
+            <div id="bottom-panel-problems" class="hidden px-4 py-2 overflow-y-auto"><div id="problems-list"></div></div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Right 50%: Expanded Kuro Autonomous + LM Studio Workspace -->
+      <div id="right-dock-resizer" role="separator" aria-orientation="vertical" aria-label="Resize chat panel" title="Drag to resize (double-click to reset)" class="dock-resizer shrink-0"></div>
+      <aside id="right-dock" class="agent-panel is-open bg-surface-paper flex flex-col justify-between overflow-hidden">
+        <div class="flex-1 min-h-0 flex flex-col p-5 pb-0 overflow-hidden">
+          <!-- Workspace Header -->
+          <div class="flex items-center justify-between pb-3 mb-4 border-b border-hairline shrink-0">
+            <div class="flex items-center gap-2">
+              <span class="font-title text-title-sm text-on-surface">Kuro Autonomous Workspace</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <span id="tok-telemetry" class="font-telemetry text-telemetry text-slate-ink">NOT CONNECTED</span>
+              <button id="btn-open-settings" type="button" aria-label="Settings" title="Settings (Ctrl+,)" class="icon-btn btn-tactile w-6 h-6 rounded flex items-center justify-center text-slate-ink hover:text-on-surface hover:bg-surface-subtle focus:outline-none"><span class="material-symbols-outlined text-[15px]" aria-hidden="true">settings</span></button>
+              <button id="btn-new-chat" type="button" aria-label="New chat" title="New chat" class="icon-btn btn-tactile w-6 h-6 rounded flex items-center justify-center text-slate-ink hover:text-on-surface hover:bg-surface-subtle focus:outline-none"><span class="material-symbols-outlined text-[15px]" aria-hidden="true">add</span></button>
+            </div>
+          </div>
+          <!-- Scrollable Cards + Thread -->
+          <div id="agent-scroll" class="flex-1 min-h-0 overflow-y-auto pr-1 flex flex-col gap-4 pb-3">
+            <!-- 2-Card Editorial Grid -->
+            <div class="grid grid-cols-2 gap-3 shrink-0">
+              <!-- 01. Plan Graph (Smooth CSS Grid Accordion) -->
+              <div class="bg-surface border border-hairline hover:border-slate-ink rounded-lg transition-colors">
+                <button type="button" id="plan-graph-card" aria-expanded="false" class="w-full text-left p-3 btn-tactile">
+                  <div class="flex items-center justify-between">
+                    <span class="font-code text-code-sm text-on-surface">01. Plan Graph</span>
+                    <span id="plan-chevron" class="chevron-icon material-symbols-outlined text-[15px] text-slate-ink">expand_more</span>
+                  </div>
+                  <p class="font-body text-body-sm text-slate-ink mt-1" id="plan-summary">No plan yet</p>
+                </button>
+                <div id="plan-graph-accordion" class="accordion-body">
+                  <div class="overflow-hidden">
+                    <div class="px-3 pb-3 pt-2 border-t border-hairline-subtle font-code text-code-sm text-slate-ink"><div id="plan-steps"><p>The agent writes its steps here.</p></div></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="relative">
+                <button type="button" id="model-selector-btn" class="w-full h-full text-left p-3 bg-surface border border-hairline hover:border-slate-ink rounded-lg transition-colors btn-tactile">
+                  <div class="flex items-center justify-between">
+                    <span id="model-card-title" class="font-code text-code-sm text-on-surface">02. Local Model</span>
+                    <span class="material-symbols-outlined text-[15px] text-slate-ink">unfold_more</span>
+                  </div>
+                  <div class="flex items-center justify-between gap-2 mt-1">
+                    <p id="active-model-name" class="font-body text-body-sm text-slate-ink truncate">Select a model</p>
+                    <span id="model-tps" class="font-telemetry text-telemetry px-1.5 py-0.5 rounded bg-surface-paper border border-hairline text-slate-ink shrink-0 hidden"></span>
+                  </div>
+                </button>
+                <div id="model-dropdown" class="popover-panel popover-down absolute right-0 top-full mt-1.5 min-w-[220px] w-full max-h-72 overflow-y-auto bg-surface/95 backdrop-blur-md border border-hairline rounded-md shadow-lg py-1 z-30"></div>
+              </div>
+            </div>
+
+            <div id="agent-thread" class="flex flex-col gap-3"></div>
+          </div>
+        </div>
+
+        <!-- Bottom Prompt Box with Sliding Ask/Agent Pill & @file Popover -->
+        <div class="p-5 pt-3 shrink-0">
+          <div class="prompt-box bg-surface border border-hairline rounded-xl p-3 relative">
+            <!-- Animated @file Popover -->
+            <div id="file-mention-popover" class="popover-panel popover-up absolute bottom-full left-0 mb-2 w-64 bg-surface/95 backdrop-blur-md border border-hairline rounded-md shadow-lg py-1 z-30">
+              <p class="px-3 py-1 font-telemetry text-telemetry text-slate-ink border-b border-hairline-subtle">ATTACH LOCAL FILE</p>
+              <div class="px-2 py-1.5 border-b border-hairline-subtle">
+                <input id="mention-filter" type="text" placeholder="Filter files..." class="w-full bg-surface-paper border border-hairline rounded px-2 py-1 font-code text-code-sm text-on-surface placeholder:text-slate-ink focus:outline-none focus:border-primary" />
+              </div>
+              <div id="mention-list" class="max-h-48 overflow-y-auto"></div>
+            </div>
+
+            <!-- Animated Skills Popover -->
+            <div id="skill-popover" class="popover-panel popover-up absolute bottom-full left-0 mb-2 w-72 bg-surface/95 backdrop-blur-md border border-hairline rounded-[10px] shadow-lg py-1.5 z-30">
+              <div class="px-3 py-1 flex items-center justify-between border-b border-hairline-subtle">
+                <span class="font-telemetry text-telemetry text-slate-ink">ACTIVE SKILLS</span>
+                <span id="skill-source-hint" class="font-telemetry text-telemetry text-slate-muted">.kuro/skills</span>
+              </div>
+              <div id="skill-list" class="max-h-52 overflow-y-auto py-1"></div>
+            </div>
+
+            <div id="agent-attachments" class="flex flex-wrap gap-1.5 mb-2 empty:hidden"></div>
+
+            <textarea id="agent-prompt-input" rows="2" aria-label="Agent prompt" placeholder="Delegate a multi-file task to Kuro... (Ctrl+Enter)" class="w-full resize-none border-0 bg-transparent p-0 font-body text-body-sm text-on-surface placeholder:text-slate-ink focus:ring-0 focus:outline-none"></textarea>
+
+            <div class="flex items-center justify-between gap-2 pt-2 mt-1.5 border-t border-hairline-subtle select-none flex-wrap">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <button id="btn-attach-file" type="button" title="Attach file (@)" class="btn-tactile px-2 py-0.5 rounded font-code text-code-sm text-slate-ink hover:text-on-surface hover:bg-surface-subtle focus:outline-none">@file</button>
+                <button id="btn-skills" type="button" title="Toggle Skills (/)" class="btn-tactile inline-flex items-center gap-1 px-2 py-0.5 rounded font-code text-code-sm text-slate-ink hover:text-on-surface hover:bg-surface-subtle focus:outline-none"><span class="material-symbols-outlined text-[13px]" aria-hidden="true">bolt</span><span>Skills</span></button>
+
+                <!-- Sliding Pill Mode Switch (Ask / Agent) -->
+                <div id="mode-switch" class="sliding-pill-track inline-flex items-center rounded-full bg-surface-paper border border-hairline p-0.5 relative">
+                  <span id="mode-pill-thumb" class="sliding-pill-thumb" aria-hidden="true"></span>
+                  <button type="button" data-agent-mode="ask" class="relative z-10 px-2.5 py-0.5 rounded-full font-label text-label-sm text-slate-ink transition-colors focus:outline-none">Ask</button>
+                  <button type="button" data-agent-mode="agent" class="relative z-10 px-2.5 py-0.5 rounded-full font-label text-label-sm text-on-primary transition-colors focus:outline-none">Agent</button>
+                </div>
+
+                <!-- Custom Pill Permissions Dropdown -->
+                <div id="permissions-wrap" class="relative">
+                  <button id="btn-permissions" type="button" aria-haspopup="listbox" aria-expanded="false" class="btn-tactile inline-flex items-center gap-1 bg-surface-paper border border-hairline hover:border-slate-ink rounded-full px-2.5 py-0.5 font-label text-label-sm text-on-surface focus:outline-none">
+                    <span class="material-symbols-outlined text-[13px] text-slate-ink" aria-hidden="true">shield</span>
+                    <span id="permissions-label">Request Review</span>
+                    <span class="material-symbols-outlined text-[13px] text-slate-ink" aria-hidden="true">expand_more</span>
+                  </button>
+                  <div id="permissions-popover" role="listbox" class="popover-panel popover-up absolute bottom-full left-0 mb-2 w-72 bg-surface/95 backdrop-blur-md border border-hairline rounded-[10px] shadow-lg p-1.5 z-30 space-y-1">
+                    <button type="button" data-perm="review" class="perm-option w-full text-left px-2.5 py-2 rounded-lg hover:bg-surface-subtle flex items-start justify-between gap-2 focus:outline-none">
+                      <div>
+                        <p class="font-label text-label-sm font-semibold text-on-surface">Request Review</p>
+                        <p class="font-body text-[11px] text-slate-ink leading-snug mt-0.5">Ejecuta en sandbox; pide permiso antes de editar o correr comandos.</p>
+                      </div>
+                      <span class="perm-check font-code text-code-sm text-primary shrink-0">✓</span>
+                    </button>
+                    <button type="button" data-perm="auto" class="perm-option w-full text-left px-2.5 py-2 rounded-lg hover:bg-surface-subtle flex items-start justify-between gap-2 focus:outline-none">
+                      <div>
+                        <p class="font-label text-label-sm font-semibold text-on-surface">Auto</p>
+                        <p class="font-body text-[11px] text-slate-ink leading-snug mt-0.5">Decide automáticamente si las acciones son seguras.</p>
+                      </div>
+                      <span class="perm-check font-code text-code-sm text-primary shrink-0 hidden">✓</span>
+                    </button>
+                    <button type="button" data-perm="turbo" class="perm-option w-full text-left px-2.5 py-2 rounded-lg hover:bg-surface-subtle flex items-start justify-between gap-2 focus:outline-none">
+                      <div>
+                        <p class="font-label text-label-sm font-semibold text-on-surface">Turbo</p>
+                        <p class="font-body text-[11px] text-slate-ink leading-snug mt-0.5">Ejecuta ediciones y comandos sin pedir confirmación.</p>
+                      </div>
+                      <span class="perm-check font-code text-code-sm text-primary shrink-0 hidden">✓</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="flex items-center gap-2 ml-auto relative">
+                <button id="context-ring" type="button" aria-label="Context Window Usage" class="relative w-6 h-6 rounded-full flex items-center justify-center shrink-0 hover:bg-surface-subtle focus:outline-none cursor-pointer">
+                  <svg class="w-5 h-5 -rotate-90" viewBox="0 0 20 20" aria-hidden="true">
+                    <circle cx="10" cy="10" r="7.5" fill="none" stroke="currentColor" stroke-width="2" class="text-hairline"></circle>
+                    <circle id="context-ring-progress" cx="10" cy="10" r="7.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-dasharray="47.12" stroke-dashoffset="47.12" class="text-primary transition-all duration-200"></circle>
+                  </svg>
+                </button>
+                <div id="context-popover" class="popover-panel popover-up absolute bottom-full right-0 mb-2 w-72 bg-surface/95 backdrop-blur-md border border-hairline rounded-[10px] shadow-lg p-3 z-30 space-y-3">
+                  <div>
+                    <div class="flex items-center justify-between">
+                      <span class="font-label text-label-sm font-semibold text-on-surface">Context Window</span>
+                      <span id="ctx-percent" class="font-telemetry text-telemetry text-primary">0% used</span>
+                    </div>
+                    <p id="ctx-counts" class="font-telemetry text-telemetry text-slate-ink mt-0.5">0 tokens of 32,768 max</p>
+                    <div class="w-full h-1.5 rounded-full bg-surface-paper border border-hairline overflow-hidden flex mt-2">
+                      <div id="ctx-bar-inst" class="h-full bg-primary transition-all duration-200" style="width:0%"></div>
+                      <div id="ctx-bar-conv" class="h-full bg-emerald-500 transition-all duration-200" style="width:0%"></div>
+                      <div id="ctx-bar-free" class="h-full bg-transparent flex-1"></div>
+                    </div>
+                    <div class="mt-2 space-y-1 font-telemetry text-telemetry">
+                      <div class="flex items-center justify-between text-slate-ink"><span class="inline-flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-primary inline-block"></span>Instructions and tools</span><span id="ctx-val-inst" class="text-on-surface">0</span></div>
+                      <div class="flex items-center justify-between text-slate-ink"><span class="inline-flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-emerald-500 inline-block"></span>Conversation</span><span id="ctx-val-conv" class="text-on-surface">0</span></div>
+                      <div class="flex items-center justify-between text-slate-ink"><span class="inline-flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-hairline inline-block"></span>Free</span><span id="ctx-val-free" class="text-on-surface">32,768</span></div>
+                    </div>
+                  </div>
+                  <div class="pt-2 border-t border-hairline-subtle space-y-1.5">
+                    <span class="font-label text-label-sm font-semibold text-on-surface block">Local Engine Telemetry</span>
+                    <div class="grid grid-cols-3 gap-1.5 font-telemetry text-telemetry">
+                      <div class="bg-surface-paper border border-hairline rounded px-2 py-1"><span class="text-slate-ink block">SPEED</span><span id="ctx-tps" class="text-on-surface">-- t/s</span></div>
+                      <div class="bg-surface-paper border border-hairline rounded px-2 py-1"><span class="text-slate-ink block">TTFT</span><span id="ctx-ttft" class="text-on-surface">-- ms</span></div>
+                      <div class="bg-surface-paper border border-hairline rounded px-2 py-1"><span class="text-slate-ink block">GEN</span><span id="ctx-gen" class="text-on-surface">0 tok</span></div>
+                    </div>
+                    <button id="btn-clear-context" type="button" class="w-full mt-1 py-1 rounded-md border border-hairline hover:border-vermilion hover:text-vermilion font-label text-label-sm text-slate-ink transition-colors focus:outline-none">Clear Context</button>
+                  </div>
+                </div>
+                <button id="btn-execute-prompt" type="button" class="btn-execute btn-tactile inline-flex items-center gap-1.5 px-4 py-1 rounded-full bg-primary text-on-primary hover:opacity-90 font-label text-label-sm focus:outline-none">
+                  <span>Execute</span>
+                  <span class="exec-arrow material-symbols-outlined text-[13px]" aria-hidden="true">arrow_forward</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <footer class="h-[24px] bg-surface-paper border-t border-hairline px-4 flex items-center justify-between shrink-0 select-none">
+      <div class="flex items-center gap-4">
+        <span id="status-branch" class="font-telemetry text-telemetry text-on-surface hidden"></span>
+        <span id="status-cursor" class="font-telemetry text-telemetry text-slate-ink tabular-nums">LN 1, COL 1</span>
+        <span id="status-encoding" class="font-telemetry text-telemetry text-slate-ink">UTF-8</span>
+      </div>
+      <div class="flex items-center gap-4">
+        <button id="status-tasks" type="button" title="Run Task (.kuro/tasks.json)" class="font-telemetry text-telemetry text-slate-ink hover:text-on-surface cursor-pointer">TASKS</button>
+        <span id="status-message" class="font-telemetry text-telemetry text-slate-ink">IDLE</span>
+        <span id="status-language" class="font-telemetry text-telemetry text-on-surface">PLAIN TEXT</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Command Palette Modal -->
+  <div id="command-palette-modal" role="dialog" aria-modal="true" aria-label="Command Palette" class="modal-overlay fixed inset-0 z-50 flex items-start justify-center pt-20 px-4">
+    <div class="modal-card w-full max-w-lg bg-surface border border-hairline rounded-xl shadow-2xl overflow-hidden">
+      <div class="flex items-center gap-2 px-4 py-3 border-b border-hairline-subtle">
+        <span class="material-symbols-outlined text-[16px] text-slate-ink">search</span>
+        <input id="palette-input" type="text" placeholder="Type a command or file name..." class="w-full border-0 bg-transparent p-0 font-body text-body-md text-on-surface placeholder:text-slate-muted focus:ring-0">
+        <span class="font-telemetry text-telemetry text-slate-ink border border-hairline px-1.5 py-0.5 rounded">ESC</span>
+      </div>
+      <div id="palette-results" class="max-h-72 overflow-y-auto py-1"></div>
+    </div>
+  </div>
+
+  <!-- Editorial Toast Notification -->
+  <div id="ui-toast" class="toast-shell pointer-events-none fixed bottom-9 left-1/2 z-50">
+    <div class="px-4 py-1.5 rounded-full bg-primary text-on-primary shadow-md flex items-center gap-2">
+      <span class="w-1.5 h-1.5 rounded-full bg-vermilion inline-block"></span>
+      <span id="ui-toast-text" class="font-telemetry text-telemetry tracking-wide">ACTION</span>
+    </div>
+  </div>
+
+  <div id="context-menu" role="menu" class="menu-dropdown fixed min-w-[200px] py-1.5 bg-surface/95 backdrop-blur-md border border-hairline rounded-md shadow-lg z-50"></div>
+
+  <!-- Settings Modal (Two-Column Archival Paper / Cyanotype Negative) -->
+  <div id="settings-modal" class="modal-overlay fixed inset-0 z-[55] flex items-center justify-center p-6 backdrop-blur-sm">
+    <div role="dialog" aria-modal="true" aria-labelledby="settings-modal-title" class="modal-card w-full max-w-3xl h-[540px] max-h-[85vh] bg-surface border border-hairline rounded-xl shadow-2xl overflow-hidden flex flex-col">
+      <!-- Modal Header -->
+      <div class="flex items-center justify-between px-5 py-3 border-b border-hairline shrink-0 bg-surface-paper">
+        <div class="flex items-center gap-2.5">
+          <span class="material-symbols-outlined text-[17px] text-slate-ink" aria-hidden="true">tune</span>
+          <h2 id="settings-modal-title" class="font-title text-title-sm text-on-surface">Settings</h2>
+          <span id="settings-saved-badge" class="font-telemetry text-telemetry text-emerald-600 opacity-0 transition-opacity duration-200">✓ Saved</span>
+        </div>
+        <button id="btn-close-settings" type="button" aria-label="Close settings" class="icon-btn btn-tactile w-6 h-6 rounded flex items-center justify-center text-slate-ink hover:text-on-surface hover:bg-surface-subtle focus:outline-none">
+          <span class="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>
+        </button>
+      </div>
+
+      <!-- Two-Column Body -->
+      <div class="flex-1 min-h-0 flex overflow-hidden">
+        <!-- Left Sidebar -->
+        <nav class="w-48 shrink-0 border-r border-hairline bg-surface-paper p-2.5 flex flex-col gap-1 select-none" aria-label="Settings sections">
+          <button type="button" data-settings-tab="models" class="settings-nav-btn w-full text-left px-3 py-2 rounded-lg font-label text-label-sm flex items-center gap-2 text-on-surface bg-surface-subtle focus:outline-none">
+            <span class="material-symbols-outlined text-[15px]" aria-hidden="true">memory</span><span>Models &amp; Engine</span>
+          </button>
+          <button type="button" data-settings-tab="skills" class="settings-nav-btn w-full text-left px-3 py-2 rounded-lg font-label text-label-sm flex items-center gap-2 text-slate-ink hover:text-on-surface hover:bg-surface-subtle focus:outline-none">
+            <span class="material-symbols-outlined text-[15px]" aria-hidden="true">bolt</span><span>Skills</span>
+          </button>
+          <button type="button" data-settings-tab="rules" class="settings-nav-btn w-full text-left px-3 py-2 rounded-lg font-label text-label-sm flex items-center gap-2 text-slate-ink hover:text-on-surface hover:bg-surface-subtle focus:outline-none">
+            <span class="material-symbols-outlined text-[15px]" aria-hidden="true">description</span><span>Rules</span>
+          </button>
+          <button type="button" data-settings-tab="permissions" class="settings-nav-btn w-full text-left px-3 py-2 rounded-lg font-label text-label-sm flex items-center gap-2 text-slate-ink hover:text-on-surface hover:bg-surface-subtle focus:outline-none">
+            <span class="material-symbols-outlined text-[15px]" aria-hidden="true">shield</span><span>Permissions</span>
+          </button>
+          <button type="button" data-settings-tab="interface" class="settings-nav-btn w-full text-left px-3 py-2 rounded-lg font-label text-label-sm flex items-center gap-2 text-slate-ink hover:text-on-surface hover:bg-surface-subtle focus:outline-none">
+            <span class="material-symbols-outlined text-[15px]" aria-hidden="true">palette</span><span>Interface</span>
+          </button>
+        </nav>
+
+        <!-- Right Content -->
+        <div id="settings-content" class="flex-1 min-w-0 overflow-y-auto p-5 space-y-5"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="dialog-modal" class="modal-overlay fixed inset-0 z-[60] flex items-start justify-center pt-24 px-4">
+    <div role="dialog" aria-modal="true" aria-labelledby="dialog-title" class="modal-card w-full max-w-sm bg-surface border border-hairline rounded-xl shadow-2xl p-4">
+      <p id="dialog-title" class="font-title text-title-sm text-on-surface"></p>
+      <p id="dialog-message" class="font-body text-body-sm text-slate-ink mt-1 break-words"></p>
+      <input id="dialog-input" type="text" aria-labelledby="dialog-title" class="hidden mt-3 w-full rounded border border-hairline bg-surface px-2 py-1 font-code text-code-md text-on-surface focus:ring-0 focus:border-slate-ink">
+      <div id="dialog-actions" class="flex items-center justify-end gap-2 mt-4"></div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,811 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ==========================================================================
+   Kuro — Zen-Tech Editorial Design System & Precision Motion
+   ========================================================================== */
+
+:root,
+[data-theme="light"] {
+  --bg-surface: #FFFFFF;
+  --bg-paper: #F7F7F8;
+  --bg-subtle: #F1F5F9;
+  --text-primary: #111111;
+  --text-code: #1E1E1E;
+  --text-secondary: #475569;
+  --text-muted: #94A3B8;
+  --border-hairline: #CBD5E1;
+  --border-subtle: #E2E8F0;
+  --btn-primary-bg: #111111;
+  --btn-primary-text: #FFFFFF;
+  --accent-vermilion: #B91C1C;
+  --backdrop-scrim: rgba(17, 17, 17, 0.14);
+  --focus-ring: rgba(17, 17, 17, 0.14);
+}
+
+[data-theme="dark"] {
+  --bg-surface: #0D0D0F;
+  --bg-paper: #141417;
+  --bg-subtle: #1C1C21;
+  --text-primary: #E4E4E7;
+  --text-code: #D4D4D8;
+  --text-secondary: #8A8F98;
+  --text-muted: #52525B;
+  --border-hairline: #242429;
+  --border-subtle: #1C1C21;
+  --btn-primary-bg: #E4E4E7;
+  --btn-primary-text: #0D0D0F;
+  --accent-vermilion: #B91C1C;
+  --backdrop-scrim: rgba(0, 0, 0, 0.45);
+  --focus-ring: rgba(228, 228, 231, 0.16);
+}
+
+[data-theme="washi"] {
+  --bg-surface: #FAF6EE;
+  --bg-paper: #F2ECE0;
+  --bg-subtle: #E8E0D0;
+  --text-primary: #1F1B16;
+  --text-code: #2C261F;
+  --text-secondary: #5E5446;
+  --text-muted: #8C7F6D;
+  --border-hairline: #D4C9B6;
+  --border-subtle: #E5DDD0;
+  --btn-primary-bg: #231E18;
+  --btn-primary-text: #FAF6EE;
+  --accent-vermilion: #B53424;
+  --backdrop-scrim: rgba(31, 27, 22, 0.16);
+  --focus-ring: rgba(35, 30, 24, 0.15);
+}
+
+[data-theme="blueprint"] {
+  --bg-surface: #F7FAFC;
+  --bg-paper: #EDF2F7;
+  --bg-subtle: #E2E8F0;
+  --text-primary: #0F172A;
+  --text-code: #1E293B;
+  --text-secondary: #475569;
+  --text-muted: #8292A6;
+  --border-hairline: #CBD5E1;
+  --border-subtle: #DCE4EE;
+  --btn-primary-bg: #132A4A;
+  --btn-primary-text: #F7FAFC;
+  --accent-vermilion: #B83227;
+  --backdrop-scrim: rgba(15, 23, 42, 0.16);
+  --focus-ring: rgba(19, 42, 74, 0.16);
+}
+
+[data-theme="eink"] {
+  --bg-surface: #EDEDEA;
+  --bg-paper: #E2E2DE;
+  --bg-subtle: #D5D5D0;
+  --text-primary: #121211;
+  --text-code: #1E1E1C;
+  --text-secondary: #4A4A46;
+  --text-muted: #7A7A74;
+  --border-hairline: #BDBDB7;
+  --border-subtle: #CFCFC9;
+  --btn-primary-bg: #181817;
+  --btn-primary-text: #EDEDEA;
+  --accent-vermilion: #3D3D3A;
+  --backdrop-scrim: rgba(18, 18, 17, 0.18);
+  --focus-ring: rgba(18, 18, 17, 0.16);
+}
+
+[data-theme="amber-charcoal"] {
+  --bg-surface: #141210;
+  --bg-paper: #1B1815;
+  --bg-subtle: #26211D;
+  --text-primary: #EDE6DC;
+  --text-code: #DDD4C7;
+  --text-secondary: #9E9386;
+  --text-muted: #6B6258;
+  --border-hairline: #2E2823;
+  --border-subtle: #231E1A;
+  --btn-primary-bg: #D98A2B;
+  --btn-primary-text: #141210;
+  --accent-vermilion: #D97736;
+  --backdrop-scrim: rgba(10, 8, 6, 0.52);
+  --focus-ring: rgba(217, 138, 43, 0.24);
+}
+
+[data-theme="midnight-nord"] {
+  --bg-surface: #11151C;
+  --bg-paper: #171C26;
+  --bg-subtle: #202736;
+  --text-primary: #E2E8F0;
+  --text-code: #CBD5E1;
+  --text-secondary: #8B9BB4;
+  --text-muted: #56637A;
+  --border-hairline: #273042;
+  --border-subtle: #1E2533;
+  --btn-primary-bg: #88A9C3;
+  --btn-primary-text: #11151C;
+  --accent-vermilion: #C96B72;
+  --backdrop-scrim: rgba(7, 10, 15, 0.55);
+  --focus-ring: rgba(136, 169, 195, 0.22);
+}
+
+[data-theme="forest-olive"] {
+  --bg-surface: #101512;
+  --bg-paper: #161D19;
+  --bg-subtle: #1F2923;
+  --text-primary: #E3E8E3;
+  --text-code: #CFD8CF;
+  --text-secondary: #8D9E91;
+  --text-muted: #57665B;
+  --border-hairline: #26322B;
+  --border-subtle: #1C2620;
+  --btn-primary-bg: #96B098;
+  --btn-primary-text: #101512;
+  --accent-vermilion: #C9705B;
+  --backdrop-scrim: rgba(8, 12, 9, 0.54);
+  --focus-ring: rgba(150, 176, 152, 0.22);
+}
+
+:root {
+  --ease-zen: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-snappy: cubic-bezier(0.2, 0, 0, 1);
+  --dur-fast: 120ms;
+  --dur-base: 180ms;
+  --dur-panel: 240ms;
+}
+
+/* Smooth theme transition */
+body,
+header,
+aside,
+main,
+section,
+footer {
+  transition:
+    background-color var(--dur-base) var(--ease-snappy),
+    border-color var(--dur-base) var(--ease-snappy),
+    color var(--dur-base) var(--ease-snappy);
+}
+
+/* Material Symbols baseline */
+.material-symbols-outlined {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1 !important;
+  box-sizing: content-box;
+  overflow: hidden;
+  white-space: nowrap;
+  direction: ltr;
+  vertical-align: middle;
+}
+
+/* Subtle editorial scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--text-muted) 45%, transparent);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-secondary);
+}
+
+.cm-scroller::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.cm-scroller::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--text-muted) 50%, transparent);
+  border-radius: 9999px;
+}
+.cm-scroller::-webkit-scrollbar-thumb:hover {
+  background: var(--text-secondary);
+}
+
+/* ==========================================================================
+   1. Tactile Buttons & Hover Micro-Interactions
+   ========================================================================== */
+
+.btn-tactile {
+  transition:
+    transform var(--dur-fast) var(--ease-snappy),
+    background-color var(--dur-fast) var(--ease-snappy),
+    border-color var(--dur-fast) var(--ease-snappy),
+    color var(--dur-fast) var(--ease-snappy),
+    opacity var(--dur-fast) var(--ease-snappy),
+    box-shadow var(--dur-fast) var(--ease-snappy);
+}
+
+.btn-tactile:active {
+  transform: scale(0.965);
+}
+
+.palette-capsule:hover {
+  box-shadow: 0 2px 10px -4px rgba(0, 0, 0, 0.1);
+}
+
+.btn-execute .exec-arrow {
+  transition: transform var(--dur-base) var(--ease-zen);
+}
+
+.btn-execute:hover .exec-arrow {
+  transform: translateX(2.5px);
+}
+
+.prompt-box {
+  transition:
+    border-color var(--dur-base) var(--ease-snappy),
+    box-shadow var(--dur-base) var(--ease-snappy);
+}
+
+.prompt-box:focus-within {
+  border-color: var(--text-secondary);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+/* ==========================================================================
+   2. Animated Dropdowns & Popovers (Menús, Model Selector, @file)
+   ========================================================================== */
+
+.menu-dropdown,
+.popover-panel {
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
+  transform-origin: top left;
+  transition:
+    opacity var(--dur-fast) var(--ease-snappy),
+    transform var(--dur-base) var(--ease-zen),
+    visibility 0ms linear var(--dur-base);
+}
+
+.menu-dropdown,
+.popover-down {
+  transform: translateY(-5px) scale(0.985);
+}
+
+.popover-up {
+  transform-origin: bottom left;
+  transform: translateY(5px) scale(0.985);
+}
+
+.menu-dropdown.is-open,
+.popover-panel.is-open {
+  opacity: 1;
+  pointer-events: auto;
+  visibility: visible;
+  transform: translateY(0) scale(1);
+  transition:
+    opacity var(--dur-fast) var(--ease-snappy),
+    transform var(--dur-base) var(--ease-zen),
+    visibility 0ms linear 0ms;
+}
+
+/* ==========================================================================
+   3. Sliding Indicators (Editor Tabs, Bottom Tabs, Explorer Rail, Ask/Agent)
+   ========================================================================== */
+
+.tab-indicator {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  background-color: var(--btn-primary-bg);
+  border-radius: 9999px;
+  transition:
+    transform var(--dur-panel) var(--ease-zen),
+    width var(--dur-panel) var(--ease-zen);
+}
+
+.rail-indicator {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 2px;
+  height: 20px;
+  background-color: var(--btn-primary-bg);
+  border-radius: 0 2px 2px 0;
+  transition:
+    transform var(--dur-panel) var(--ease-zen),
+    opacity var(--dur-fast) var(--ease-snappy);
+}
+
+.rail-btn.is-active {
+  background-color: var(--bg-surface);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
+}
+
+.sliding-pill-thumb {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  border-radius: 9999px;
+  background-color: var(--btn-primary-bg);
+  transition:
+    transform var(--dur-panel) var(--ease-zen),
+    width var(--dur-panel) var(--ease-zen);
+}
+
+/* ==========================================================================
+   4. Collapsible Panels & Accordions (Left Drawer, Split, Bottom Dock, Agent)
+   ========================================================================== */
+
+.drawer-panel {
+  width: 0;
+  opacity: 0;
+  border-right-width: 0;
+  pointer-events: none;
+  transition:
+    width var(--dur-panel) var(--ease-zen),
+    opacity var(--dur-base) var(--ease-snappy),
+    border-right-width var(--dur-fast) var(--ease-snappy);
+}
+
+.drawer-panel.is-open {
+  width: var(--left-panel-width, 240px);
+  min-width: 180px;
+  max-width: 48vw;
+  opacity: 1;
+  border-right-width: 1px;
+  pointer-events: auto;
+}
+
+.drawer-panel.is-resizing {
+  transition: none;
+}
+
+#left-dock:not(.is-open) + .dock-resizer-left {
+  display: none;
+}
+
+.split-pane {
+  width: 0;
+  opacity: 0;
+  border-left-width: 0;
+  pointer-events: none;
+  transition:
+    width var(--dur-panel) var(--ease-zen),
+    opacity var(--dur-base) var(--ease-snappy),
+    border-left-width var(--dur-fast) var(--ease-snappy);
+}
+
+.split-pane.is-open {
+  width: 46%;
+  opacity: 1;
+  border-left-width: 1px;
+  pointer-events: auto;
+}
+
+.bottom-dock-panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  border-top-width: 0;
+  transition:
+    grid-template-rows var(--dur-panel) var(--ease-zen),
+    opacity var(--dur-base) var(--ease-snappy),
+    border-top-width var(--dur-fast) var(--ease-snappy);
+}
+
+.bottom-dock-panel.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  border-top-width: 1px;
+}
+
+.agent-panel {
+  width: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    width var(--dur-panel) var(--ease-zen),
+    opacity var(--dur-base) var(--ease-snappy);
+}
+
+.agent-panel.is-open {
+  width: var(--agent-panel-width, 50%);
+  min-width: 280px;
+  max-width: calc(100vw - 260px);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.agent-panel.is-resizing {
+  transition: none;
+}
+
+.dock-resizer {
+  width: 5px;
+  margin-left: -2px;
+  margin-right: -3px;
+  cursor: col-resize;
+  position: relative;
+  z-index: 15;
+  background: transparent;
+  transition: background-color var(--dur-fast) var(--ease-snappy);
+}
+
+.dock-resizer::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 1px;
+  background: transparent;
+  transition: background-color var(--dur-fast) var(--ease-snappy);
+}
+
+.dock-resizer:hover::after,
+.dock-resizer.is-dragging::after {
+  background: var(--primary);
+}
+
+.dock-resizer:has(+ .agent-panel:not(.is-open)) {
+  display: none;
+}
+
+/* Smooth Accordion for 01. Plan Graph */
+.accordion-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows var(--dur-panel) var(--ease-zen),
+    opacity var(--dur-base) var(--ease-snappy);
+}
+
+.accordion-body.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.chevron-icon {
+  transition: transform var(--dur-panel) var(--ease-zen);
+}
+
+.chevron-icon.is-rotated {
+  transform: rotate(180deg);
+}
+
+/* ==========================================================================
+   5. Code Editor, Breakpoints & Agent Motion Keyframes
+   ========================================================================== */
+
+.code-line {
+  transition: background-color var(--dur-fast) var(--ease-snappy);
+}
+
+.code-line.is-flash {
+  animation: lineFlash 700ms var(--ease-zen);
+}
+
+@keyframes lineFlash {
+  0% { background-color: color-mix(in srgb, var(--accent-vermilion) 15%, transparent); }
+  100% { background-color: transparent; }
+}
+
+.bp-dot {
+  animation: bpPop 200ms var(--ease-zen);
+}
+
+@keyframes bpPop {
+  0% { transform: scale(0.35); opacity: 0; }
+  65% { transform: scale(1.18); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+.vermilion-thinking {
+  animation: zenPulse 1.1s ease-in-out infinite;
+}
+
+@keyframes zenPulse {
+  0%, 100% {
+    opacity: 1;
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent-vermilion) 45%, transparent);
+  }
+  50% {
+    opacity: 0.45;
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent-vermilion) 0%, transparent);
+  }
+}
+
+body {
+  text-rendering: optimizeLegibility;
+  font-family: var(--ui-font, 'Inter', system-ui, sans-serif);
+  font-size: var(--ui-font-size, 13px);
+}
+
+[data-contrast="strong"] {
+  --border-hairline: color-mix(in srgb, var(--text-primary) 35%, transparent);
+  --border-subtle: color-mix(in srgb, var(--text-primary) 22%, transparent);
+}
+
+body.has-custom-bg {
+  --border-hairline: transparent;
+  --border-subtle: transparent;
+}
+
+body.has-custom-bg .kuro-shell {
+  background-color: transparent !important;
+}
+
+body.has-custom-bg .border-hairline,
+body.has-custom-bg .border-hairline-subtle,
+body.has-custom-bg .welcome-action {
+  border-color: transparent !important;
+}
+
+body.has-custom-bg .bg-surface {
+  background-color: color-mix(in srgb, var(--bg-surface) 38%, transparent);
+  backdrop-filter: blur(var(--glass-blur, 12px)) saturate(1.15);
+}
+
+#kuro-bg-image,
+#kuro-bg-canvas {
+  transform: scale(1.03);
+}
+
+body.has-custom-bg .bg-surface-paper {
+  background-color: color-mix(in srgb, var(--bg-paper) 44%, transparent);
+  backdrop-filter: blur(var(--glass-blur, 12px)) saturate(1.15);
+}
+
+body.has-custom-bg header,
+body.has-custom-bg footer {
+  border-radius: 0 !important;
+}
+
+body.has-custom-bg .menu-dropdown,
+body.has-custom-bg .popover-panel {
+  background-color: color-mix(in srgb, var(--bg-surface) 92%, transparent) !important;
+  backdrop-filter: blur(20px) saturate(1.2);
+}
+
+#context-ring {
+  border: 1px solid color-mix(in srgb, var(--text-primary) 26%, transparent);
+  background-color: color-mix(in srgb, var(--bg-surface) 78%, transparent);
+}
+
+#context-ring svg circle:first-child {
+  stroke: color-mix(in srgb, var(--text-secondary) 42%, transparent);
+}
+
+body.has-custom-bg .welcome-action,
+body.has-custom-bg .prompt-box,
+body.has-custom-bg .agent-card-enter {
+  border-radius: 14px !important;
+  box-shadow: 0 4px 20px -6px var(--backdrop-scrim);
+}
+
+body.has-custom-bg .cm-editor,
+body.has-custom-bg .cm-gutters {
+  background-color: transparent !important;
+}
+
+.font-telemetry {
+  font-variant-numeric: tabular-nums;
+}
+
+button:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.palette-capsule:hover {
+  box-shadow: 0 2px 10px -4px var(--backdrop-scrim);
+}
+
+#menu-dropdown,
+#model-dropdown,
+#file-mention-popover {
+  box-shadow: 0 10px 28px -8px var(--backdrop-scrim);
+}
+
+.agent-card-enter {
+  animation: cardSlideIn 240ms var(--ease-zen) forwards;
+}
+
+@keyframes cardSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ==========================================================================
+   6. Command Palette Modal & Editorial Toast
+   ========================================================================== */
+
+.modal-overlay {
+  background-color: var(--backdrop-scrim);
+  backdrop-filter: blur(2px);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity var(--dur-base) var(--ease-snappy),
+    visibility 0ms linear var(--dur-base);
+}
+
+.modal-overlay .modal-card {
+  transform: translateY(-8px) scale(0.98);
+  transition: transform var(--dur-panel) var(--ease-zen);
+}
+
+.modal-overlay.is-open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition:
+    opacity var(--dur-base) var(--ease-snappy),
+    visibility 0ms linear 0ms;
+}
+
+.modal-overlay.is-open .modal-card {
+  transform: translateY(0) scale(1);
+}
+
+.toast-shell {
+  opacity: 0;
+  transform: translate(-50%, 10px) scale(0.97);
+  transition:
+    opacity var(--dur-base) var(--ease-snappy),
+    transform var(--dur-panel) var(--ease-zen);
+}
+
+.toast-shell.is-visible {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
+}
+
+/* ==========================================================================
+   7. Accessibility: Respect Reduced Motion
+   ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}
+
+/* ==========================================================================
+   8. App: piezas nuevas respecto a la maqueta (mismos tokens)
+   ========================================================================== */
+html, body { overscroll-behavior: none; }
+body { user-select: none; }
+input, textarea, .cm-content { user-select: text; }
+
+
+#editor-tabs-bar { scrollbar-width: none; }
+.editor-tab-close { opacity: 0; border-radius: 4px; width: 14px; height: 14px; line-height: 12px; text-align: center; }
+.editor-tab:hover .editor-tab-close, .editor-tab-close:focus-visible { opacity: 1; }
+.editor-tab-close:hover { background: var(--bg-subtle); }
+
+.editor-host .cm-editor { height: 100%; }
+
+.empty-state { display: flex; flex-direction: column; gap: 4px; color: var(--text-secondary); font: 400 12px/18px Inter, sans-serif; }
+
+.welcome-action { display: flex; justify-content: space-between; padding: 6px 10px; border: 1px solid var(--border-hairline); border-radius: 6px; font: 400 11px/14px Inter, sans-serif; color: var(--text-primary); }
+.welcome-action:hover { border-color: var(--text-secondary); }
+.welcome-action span:last-child { font-family: 'Source Code Pro', monospace; font-size: 10px; color: var(--text-secondary); }
+
+.toggle-chip { padding: 1px 6px; border-radius: 4px; border: 1px solid var(--border-hairline); font: 500 10px/14px 'Source Code Pro', monospace; color: var(--text-secondary); }
+.toggle-chip[aria-pressed="true"] { background: var(--btn-primary-bg); color: var(--btn-primary-text); border-color: var(--btn-primary-bg); }
+
+#file-tree {
+  min-width: max-content;
+}
+
+.tree-row { display: flex; align-items: center; gap: 4px; width: 100%; padding: 3px 6px; border-radius: 4px; border: 1px solid transparent; font: 400 11px/16px 'Source Code Pro', monospace; letter-spacing: 0.3px; color: var(--text-secondary); white-space: nowrap; text-align: left; }
+.tree-row:hover { background: var(--bg-subtle); color: var(--text-primary); }
+.tree-row.is-active { background: var(--bg-surface); border-color: var(--border-subtle); color: var(--text-primary); }
+.tree-row .material-symbols-outlined { font-size: 13px; flex: none; }
+.tree-root { color: var(--text-primary); font: 500 12px/16px Inter, sans-serif; }
+.tree-dirty { margin-left: auto; width: 6px; height: 6px; border-radius: 9999px; background: var(--accent-vermilion); flex: none; }
+
+.search-file { padding: 6px 4px 2px; font: 500 10px/14px 'Source Code Pro', monospace; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-hit { display: block; width: 100%; padding: 2px 6px; border-radius: 4px; text-align: left; font: 400 11px/16px 'Source Code Pro', monospace; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-hit:hover { background: var(--bg-subtle); color: var(--text-primary); }
+
+.menu-dropdown { max-height: calc(100vh - 48px); overflow-y: auto; }
+.menu-dropdown button:disabled { opacity: 0.42; cursor: default; }
+.menu-dropdown button:disabled:hover { background: transparent; }
+.is-selected { background: var(--bg-subtle); }
+
+/* ---------- Terminal y Git ---------- */
+:root { --dock-height: 220px; }
+#terminal-hosts { height: var(--dock-height); }
+.term-host { height: 100%; }
+.dock-resize { height: 4px; cursor: ns-resize; touch-action: none; }
+.dock-resize:hover { background: var(--border-hairline); }
+.term-chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; border-radius: 4px; border: 1px solid transparent; font: 400 10px/14px 'Source Code Pro', monospace; color: var(--text-secondary); white-space: nowrap; }
+.term-chip.is-current { border-color: var(--border-hairline); background: var(--bg-surface); color: var(--text-primary); }
+.term-chip-close:hover { color: var(--accent-vermilion); }
+.git-section { display: flex; align-items: center; justify-content: space-between; margin-top: 6px; font: 500 10px/14px 'Source Code Pro', monospace; color: var(--text-secondary); }
+.git-row { display: flex; align-items: center; gap: 2px; border-radius: 4px; padding: 1px 2px; }
+.git-row:hover { background: var(--bg-subtle); }
+.git-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; direction: rtl; font: 400 11px/18px 'Source Code Pro', monospace; color: var(--text-primary); }
+.git-action { width: 18px; line-height: 16px; border-radius: 4px; color: var(--text-secondary); }
+.git-action:hover { background: var(--bg-surface); color: var(--text-primary); }
+.git-code { width: 12px; text-align: center; font: 500 10px/14px 'Source Code Pro', monospace; color: var(--text-secondary); }
+.tree-git { margin-left: auto; padding-left: 4px; font-size: 10px; color: var(--accent-vermilion); }
+#terminal-sessions { scrollbar-width: none; }
+
+/* ---------- Diagnósticos ---------- */
+#bottom-panel-problems { height: var(--dock-height); }
+.problem-row { display: flex; align-items: center; gap: 6px; width: 100%; padding: 2px 4px; border-radius: 4px; text-align: left; font: 400 11px/16px 'Source Code Pro', monospace; color: var(--text-secondary); }
+.problem-row:hover { background: var(--bg-subtle); }
+.problem-dot { width: 6px; height: 6px; flex: none; border-radius: 9999px; background: var(--text-muted); }
+.problem-dot.is-error { background: var(--accent-vermilion); }
+#rail-panel-diagnostics .problem-row { flex-wrap: wrap; row-gap: 0; margin-bottom: 4px; }
+#rail-panel-diagnostics .problem-row span:last-child { width: 100%; padding-left: 12px; font-family: Inter, sans-serif; }
+
+/* ---------- Depurador ---------- */
+.debug-grid { display: grid; grid-template-columns: 1fr 1fr 1.4fr; gap: 16px; height: calc(var(--dock-height) - 52px); }
+.debug-col { display: flex; flex-direction: column; gap: 4px; min-width: 0; min-height: 0; }
+.debug-col + .debug-col { border-left: 1px solid var(--border-hairline); padding-left: 12px; }
+.debug-scroll { flex: 1; min-height: 0; overflow: auto; font: 400 11px/17px 'Source Code Pro', monospace; color: var(--text-primary); }
+.debug-row { display: flex; align-items: center; gap: 6px; width: 100%; padding: 0 4px; border-radius: 4px; text-align: left; white-space: nowrap; }
+.debug-row:hover, .debug-row.is-selected { background: var(--bg-subtle); }
+.debug-row.is-subtle { color: var(--text-secondary); }
+.debug-meta { margin-left: auto; color: var(--text-secondary); }
+.debug-arrow { width: 8px; flex-shrink: 0; color: var(--text-secondary); }
+.debug-name { color: var(--text-secondary); }
+.debug-value { min-width: 0; }
+.debug-children { padding-left: 14px; }
+.debug-line { white-space: pre-wrap; word-break: break-word; min-height: 17px; }
+.debug-line.is-info { color: var(--text-secondary); }
+.debug-line.is-error { color: var(--accent-vermilion); }
+.debug-input { width: 100%; background: var(--bg-surface); border: 1px solid var(--border-hairline); border-radius: 4px; padding: 2px 8px; font: 400 11px/16px 'Source Code Pro', monospace; color: var(--text-primary); }
+.debug-input:disabled, .debug-btn:disabled { opacity: 0.4; }
+.debug-btn:disabled { pointer-events: none; }
+.cm-exec-line, .cm-activeLine.cm-exec-line { background-color: color-mix(in srgb, var(--accent-vermilion) 14%, transparent) !important; box-shadow: inset 2px 0 0 var(--accent-vermilion); }
+.cm-bp-dot.is-conditional { background: transparent !important; box-shadow: inset 0 0 0 2px var(--accent-vermilion); }
+
+/* ---------- Integrated Apple Music Bar ---------- */
+.music-bar-capsule {
+  background-color: transparent;
+}
+
+/* ---------- Markdown (hover, autocompletado y vista previa) ---------- */
+.md > * + * { margin-top: 6px; }
+.md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { font-weight: 600; }
+.md h1 { font-size: 1.5em; }
+.md h2 { font-size: 1.25em; }
+.md li { margin-left: 18px; list-style: disc; }
+.md-pre { overflow: auto; white-space: pre; padding: 6px 8px; border-radius: 4px; background: var(--bg-subtle); font-family: 'Source Code Pro', monospace; }
+.md-code { padding: 0 3px; border-radius: 3px; background: var(--bg-subtle); font-family: 'Source Code Pro', monospace; }
+.md-link { text-decoration: underline; cursor: pointer; font: inherit; }
+.md-rule { border-top: 1px solid var(--border-hairline); }
+.cm-completionInfo { max-width: 420px; max-height: 280px; overflow: auto; font-size: 11px; }
+#md-preview { font-size: 13px; line-height: 1.6; color: var(--text-primary); }
+
+/* ---------- Colores semánticos del servidor de lenguaje ---------- */
+.cm-sem-type, .cm-sem-type span, .cm-sem-class, .cm-sem-class span, .cm-sem-struct, .cm-sem-struct span, .cm-sem-enum, .cm-sem-enum span, .cm-sem-interface, .cm-sem-interface span, .cm-sem-typeParameter, .cm-sem-typeParameter span { color: var(--text-primary); font-weight: 600; }
+.cm-sem-function, .cm-sem-function span, .cm-sem-method, .cm-sem-method span { color: var(--text-primary); font-weight: 500; }
+.cm-sem-macro, .cm-sem-macro span, .cm-sem-decorator, .cm-sem-decorator span, .cm-sem-enumMember, .cm-sem-enumMember span { color: var(--accent-vermilion); }
+.cm-sem-parameter, .cm-sem-parameter span { font-style: italic; }
+.cm-sem-property, .cm-sem-property span, .cm-sem-namespace, .cm-sem-namespace span { color: var(--text-secondary); }
+
+/* ---------- Regla vertical, pestañas fijadas y barra de música ---------- */
+html[data-ruler] .cm-content {
+  background-image: linear-gradient(var(--border-hairline), var(--border-hairline));
+  background-repeat: no-repeat;
+  background-size: 1px 100%;
+  background-position: calc(var(--editor-ruler) + 6px) 0;
+}
+.tab-pin { font-size: 12px; }
+.music-track { cursor: pointer; position: relative; overflow: visible; }
+.music-track::after { content: ''; position: absolute; inset: -6px 0; }
