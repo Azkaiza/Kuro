@@ -25,20 +25,30 @@
 
 ```text
 azkaiza/kuro
-├── kuro/                     # Aplicación principal de escritorio (Tauri)
-│   ├── src/                  # Frontend modular (JS, Tailwind CSS, Vite)
-│   │   ├── agent.js          # Interfaz y lógica del agente de IA
-│   │   ├── editor-setup.js   # Configuración del editor y documentos
-│   │   ├── lsp.js / debug.js # Clientes LSP y DAP
-│   │   ├── git.js            # Interfaz de control de versiones
-│   │   ├── terminal.js       # Terminal integrada
-│   │   ├── music-orb.js      # Control multimedia en la interfaz
-│   │   └── settings-modal.js # Panel de configuración
-│   ├── src-tauri/            # Backend nativo en Rust
-│   │   └── src/              # Módulos: agent, chats, dap, files, git, lsp, media, search, terminal
-│   ├── scripts/              # Scripts de empaquetado (versión portable)
-│   └── tests/                # Pruebas unitarias (protocolo, fuzzy, helpers, LSP)
-├── kuro-release/             # Instalador compilado (Kuro_0.6.0_x64-setup.exe)
-├── AGENTS.md                 # Guías y reglas para agentes de desarrollo
-├── PLAN.md                   # Hoja de ruta y planificación del proyecto
-└── LICENSE                   # Licencia del repositorio
+├── kuro/                       # Aplicación principal de escritorio (Tauri 2)
+│   ├── src/                    # Frontend modular (Vanilla JS, CodeMirror 6, Vite)
+│   │   ├── completions/        # Catálogos por lenguaje (Rust, JS, Python, HTML, CSS, SQL, C#, C) y Emmet
+│   │   ├── agent.js            # Interfaz y lógica del agente de IA
+│   │   ├── review-helpers.js   # Revisión de cambios (Changed Files) y plan comentable
+│   │   ├── editor-setup.js     # Configuración del editor, CM6 y documentos
+│   │   ├── editor-visuals.js   # Guías de sangría, colores de paréntesis y sticky scroll
+│   │   ├── fim-helpers.js      # Lógica de prompts FIM, caché y saneamiento
+│   │   ├── ghost-text.js       # Renderizado de texto fantasma y atajos (Tab, Ctrl+→, Esc)
+│   │   ├── inline-ai.js        # Orquestación de autocompletado IA en línea
+│   │   ├── lsp.js / lsp-view.js# Cliente LSP, documentHighlight, Peek Definition e Inlay Hints
+│   │   ├── debug.js            # Cliente de depuración (DAP)
+│   │   ├── git.js              # Control de versiones y diff lado a lado
+│   │   ├── git-gutter.js       # Marcas de cambios Git en el margen contra HEAD
+│   │   ├── merge-conflicts.js  # Resolución visual de conflictos de merge (y merge-helpers.js)
+│   │   ├── terminal.js         # Terminal integrada (xterm.js)
+│   │   ├── music-orb.js        # Control multimedia en la interfaz
+│   │   └── settings-modal.js   # Panel de configuración (y settings-helpers.js)
+│   ├── src-tauri/              # Backend nativo en Rust
+│   │   └── src/                # Módulos: agent, chats, dap, encoding, files, fim, git, linters, lsp, media, search, snapshots, terminal, watch
+│   ├── scripts/                # Scripts de empaquetado (versión portable)
+│   └── tests/                  # Pruebas unitarias (130 JS / 45 Rust: completado, FIM, merge, Emmet, linters, LSP)
+├── kuro-release/               # Instalador compilado (Kuro_0.6.0_x64-setup.exe)
+├── AGENTS.md                   # Guías y reglas para agentes de desarrollo
+├── FUNCIONES_KURO.md           # Matriz de estado de funciones del IDE
+├── PLAN.md                     # Hoja de ruta y planificación del proyecto
+└── LICENSE                     # Licencia del repositorio
