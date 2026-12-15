@@ -11,13 +11,13 @@
 
 ## Características principales
 
-- **Agente de IA integrado:** Protocolo de agente dedicado (`agent.rs` / `agent-protocol.js`) con gestión persistente de chats, compactación de contexto e integración con modelos locales (como LM Studio).
-- **Soporte completo de lenguajes (LSP):** Autocompletado, diagnósticos y navegación de código impulsados por un cliente/servidor LSP nativo en Rust (`lsp.rs`).
-- **Depuración integrada (DAP):** Soporte para Debug Adapter Protocol (`dap.rs` / `debug.js`) para inspeccionar y depurar proyectos directamente desde el editor.
-- **Control de versiones (Git):** Integración nativa con Git (`git.rs`) para revisar cambios y gestionar el repositorio sin salir del IDE.
-- **Terminal y tareas:** Terminal embebida (`terminal.rs`) y ejecutor de tareas integradas.
-- **Navegación rápida:** Explorador de archivos, soporte para `.editorconfig`, paleta de comandos, atajos personalizables y búsqueda difusa (*fuzzy search*) en todo el espacio de trabajo.
-- **Interfaz y extras:** Estética minimalista con fondos dinámicos (`backdrop.js`), renderizado de Markdown, panel de configuración completo y un control multimedia flotante (`music-orb.js` / `media.rs`).
+- **Agente de IA integrado:** Protocolo dedicado (`agent.rs` / `agent-protocol.js`) con modos *Ask* y *Agent*, permisos (*Request Review*, *Auto*, *Turbo*), plan comentable antes de editar, revisión consolidada de cambios (`Changed Files`), puntos de restauración automáticos (`.kuro/snapshots/`), menciones de contexto (`@archivo`, `@diff`, `@problems`, `@terminal`), skills y soporte para modelos locales (LM Studio).
+- **Autocompletado contextual y FIM local:** Sugerencias basadas en la posición exacta del cursor (CodeMirror 6) sin mezclas entre lenguajes, snippets con salto por `Tab` (`.kuro/snippets.json`), Emmet real offline en HTML/CSS/JSX y texto fantasma con IA local (`fim.rs` / `ghost-text.js`) mediante FIM, cancelación en vuelo y control rápido desde la barra de estado.
+- **Lenguajes (LSP) y linters externos:** Cliente LSP nativo en Rust (`lsp.rs` / `lsp-view.js`) con Outline, resaltado de apariciones (`documentHighlight`), *Peek Definition* (`Alt+F12`), *Inlay Hints*, renombrar (`F2`) y formateo al guardar. Integración local con ESLint, Prettier y Ruff (`linters.rs`) respetando la confianza de carpeta.
+- **Control de versiones (Git):** Integración nativa (`git.rs`) con estado, *stage* por bloques, ramas, historial, *blame*, *stash*, diff lado a lado, marcas de cambios en el margen (`git-gutter.js`) y resolución visual de conflictos de merge (`merge-conflicts.js`).
+- **Editor y navegación rápida:** Detección de cambios en disco en tiempo real (`notify`), buscar y reemplazar en el proyecto con vista previa, soporte seguro para UTF-16 y Windows-1252 (`encoding.rs`), guías de sangría, colores de paréntesis, barra fija de contexto (`editor-visuals.js`), `.editorconfig`, paleta de comandos y búsqueda difusa (*fuzzy search*).
+- **Depuración, terminal y tareas:** Soporte para Debug Adapter Protocol (`dap.rs` / `debug.js`), terminal embebida (`terminal.rs` / `xterm.js`) con pestañas y ejecutor de tareas (`.kuro/tasks.json`).
+- **Privacidad, interfaz y extras:** Cero telemetría, cero CDN, sin descargas automáticas y nube apagada por defecto. Incluye modo portable, estética minimalista con fondos dinámicos (`backdrop.js`), vista previa de Markdown y control multimedia flotante (`music-orb.js` / `media.rs`).
 
 ---
 
