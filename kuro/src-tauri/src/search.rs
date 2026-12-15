@@ -13,7 +13,7 @@ const MAX_SEARCH_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_PREVIEW_CHARS: usize = 200;
 const SKIP_DIRS: [&str; 3] = [".git", "node_modules", "target"];
 
-fn walk(root: &Path) -> impl Iterator<Item = PathBuf> {
+pub(crate) fn walk(root: &Path) -> impl Iterator<Item = PathBuf> {
     WalkBuilder::new(root)
         .hidden(false)
         .require_git(false)
@@ -92,6 +92,77 @@ pub struct Replaced {
     skipped: usize,
 }
 
+const MAX_PREVIEW_FILES: usize = 100;
+const MAX_PREVIEW_BYTES: usize = 4 * 1024 * 1024;
+
+#[derive(Serialize)]
+pub struct Change {
+    path: String,
+    before: String,
+    after: String,
+}
+
+#[derive(Serialize)]
+pub struct Preview {
+    files: Vec<Change>,
+    total: usize,
+    matches: usize,
+    skipped: usize,
+}
+
+/// Lo que haría `replace_files`, sin escribir nada. Muestra los primeros archivos y cuenta todos.
+#[tauri::command]
+pub async fn preview_replace(
+    access: State<'_, Access>,
+    roots: Vec<String>,
+    query: String,
+    replacement: String,
+    case_sensitive: bool,
+    use_regex: bool,
+    skip: Vec<String>,
+) -> Result<Preview, String> {
+    let mut result = Preview { files: Vec::new(), total: 0, matches: 0, skipped: 0 };
+    if query.is_empty() {
+        return Ok(result);
+    }
+    let pattern = matcher(query, case_sensitive, use_regex)?;
+    let skip: std::collections::HashSet<String> = skip.iter().map(|p| p.to_lowercase()).collect();
+    let mut shown = 0;
+    for root in roots {
+        let real = access.check(&root)?;
+        for path in walk(&real) {
+            let Some((text, next, count)) = replacement_for(&path, &pattern, &replacement, use_regex) else {
+                continue;
+            };
+            let name = path.to_string_lossy().into_owned();
+            if skip.contains(&name.to_lowercase()) {
+                result.skipped += 1;
+                continue;
+            }
+            result.total += 1;
+            result.matches += count;
+            if result.files.len() < MAX_PREVIEW_FILES && shown + text.len() + next.len() <= MAX_PREVIEW_BYTES {
+                shown += text.len() + next.len();
+                result.files.push(Change { path: name, before: text.replace("\r\n", "\n"), after: next.replace("\r\n", "\n") });
+            }
+        }
+    }
+    Ok(result)
+}
+
+/// Texto actual, texto resultante y número de coincidencias; None si no cambia.
+fn replacement_for(path: &Path, pattern: &regex::Regex, replacement: &str, use_regex: bool) -> Option<(String, String, usize)> {
+    if std::fs::metadata(path).is_ok_and(|m| m.len() > MAX_SEARCH_BYTES) {
+        return None;
+    }
+    let text = std::fs::read_to_string(path).ok()?;
+    if text.as_bytes().iter().take(8192).any(|byte| *byte == 0) {
+        return None;
+    }
+    let (next, count) = replace_text(&text, pattern, replacement, use_regex);
+    (count > 0 && next != text).then_some((text, next, count))
+}
+
 /// `skip` son los archivos con cambios sin guardar: no se tocan.
 #[tauri::command]
 pub async fn replace_files(
@@ -112,20 +183,9 @@ pub async fn replace_files(
     for root in roots {
         let real = access.check(&root)?;
         for path in walk(&real) {
-            let too_big = std::fs::metadata(&path).is_ok_and(|m| m.len() > MAX_SEARCH_BYTES);
-            if too_big {
-                continue;
-            }
-            let Ok(text) = std::fs::read_to_string(&path) else {
+            let Some((_, next, count)) = replacement_for(&path, &pattern, &replacement, use_regex) else {
                 continue;
             };
-            if text.as_bytes().iter().take(8192).any(|byte| *byte == 0) {
-                continue;
-            }
-            let (next, count) = replace_text(&text, &pattern, &replacement, use_regex);
-            if count == 0 || next == text {
-                continue;
-            }
             if skip.contains(&path.to_string_lossy().to_lowercase()) {
                 result.skipped += 1;
                 continue;

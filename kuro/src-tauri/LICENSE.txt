@@ -1,4 +1,4 @@
-Kuro IDE v0.6.0 — Términos y Condiciones de Uso
+Kuro IDE v0.7.0 — Términos y Condiciones de Uso
 
 1. Uso del software
 Kuro es un entorno de desarrollo ligero para Windows, diseñado para ejecutarse de forma local. Se proporciona «tal cual», sin garantías expresas ni implícitas.

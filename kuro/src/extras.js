@@ -4,6 +4,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { attachPath } from './agent.js';
+import { openDiff } from './diff-view.js';
 import * as docs from './documents.js';
 import { addRoot } from './explorer.js';
 import { renderMarkdown } from './markdown.js';
@@ -37,6 +38,7 @@ export function togglePreview() {
   if (previewId !== null) return closePreview();
   const doc = docs.activeDoc();
   if (!doc || !/\.(md|markdown)$/i.test(doc.name)) return toast('OPEN A MARKDOWN FILE FIRST');
+  window.dispatchEvent(new Event('kuro:markdown-preview'));
   previewId = doc.id;
   setPanel('split', true);
   $('editor-split').classList.add('hidden');
@@ -56,22 +58,26 @@ async function replaceAll() {
   const options = searchOptions();
   if (!roots.length || !options.query) return toast('SEARCH FOR SOMETHING FIRST');
   const replacement = $('replace-input').value;
-  const found = await invoke('search_files', { roots, ...options });
-  if (!found.matches.length) return toast('NO MATCHES');
-  const files = new Set(found.matches.map((m) => m.path)).size;
-  const more = found.truncated ? ' or more' : '';
-  const yes = await confirmAction(
-    'Replace in project?',
-    `${found.matches.length}${more} matches in ${files}${more} files: "${options.query}" → "${replacement}". Files with unsaved changes are skipped. This cannot be undone from Kuro.`,
-    'Replace All',
-    { safe: true },
-  );
-  if (!yes) return;
-  const skip = docs.allDocs().filter((d) => d.path && docs.isDirty(d)).map((d) => d.path);
-  const done = await invoke('replace_files', { roots, ...options, replacement, skip });
-  await docs.checkExternalChanges();
-  $('search-input').dispatchEvent(new Event('input'));
-  toast(`REPLACED ${done.matches} IN ${done.files} FILES` + (done.skipped ? ` · ${done.skipped} SKIPPED (UNSAVED)` : ''));
+  const unsaved = () => docs.allDocs().filter((d) => d.path && docs.isDirty(d)).map((d) => d.path);
+  const preview = await invoke('preview_replace', { roots, ...options, replacement, skip: unsaved() });
+  if (!preview.total) return toast(preview.skipped ? 'ONLY FILES WITH UNSAVED CHANGES MATCH' : 'NO MATCHES');
+  const run = async () => {
+    const done = await invoke('replace_files', { roots, ...options, replacement, skip: unsaved() });
+    await docs.checkExternalChanges();
+    $('search-input').dispatchEvent(new Event('input'));
+    toast(`REPLACED ${done.matches} IN ${done.files} FILES` + (done.skipped ? ` · ${done.skipped} SKIPPED (UNSAVED)` : ''));
+  };
+  const hidden = preview.total - preview.files.length;
+  openDiff({
+    title: `Replace "${options.query}" → "${replacement}" · ${preview.matches} matches in ${preview.total} files`,
+    note: [
+      'Nothing is written until you press Replace All. It cannot be undone from Kuro.',
+      hidden ? `${hidden} more files are not shown but will be replaced too.` : '',
+      preview.skipped ? `${preview.skipped} files with unsaved changes are skipped.` : '',
+    ].filter(Boolean).join(' '),
+    files: preview.files.map((file) => ({ label: docs.relativePath(file.path), name: docs.baseName(file.path), before: file.before, after: file.after })),
+    actions: [{ label: 'Replace All', primary: true, run }],
+  });
 }
 
 /* ---------- Arrastrar y soltar ---------- */

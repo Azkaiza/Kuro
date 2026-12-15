@@ -4,3 +4,5 @@ target/
 kuro-portable/
 .kuro/
 *.log
+
+.kuro/snapshots/

@@ -10,18 +10,24 @@ import '@fontsource/source-code-pro/500.css';
 import './styles.css';
 
 import { invoke } from '@tauri-apps/api/core';
+import { EditorView } from '@codemirror/view';
+import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { app, commandPalette, commands, loadKeymap, loadSettings, menuItems, run, setZoom, toggleTheme } from './commands.js';
 import { agentState, initAgent, refreshProjectContext, restoreAgent } from './agent.js';
-import { closeSettingsModal, isSettingsModalOpen } from './settings-modal.js';
+import { closeSettingsModal, isSettingsModalOpen, openSettingsModal } from './settings-modal.js';
 import { initDebug, reportDebugError, syncBreakpoints } from './debug.js';
+import { closeDiff, isDiffOpen } from './diff-view.js';
 import * as docs from './documents.js';
-import { initLsp, scheduleSync } from './lsp.js';
+import { initInlineAi } from './inline-ai.js';
+import { initLsp, onServerReady, scheduleSync } from './lsp.js';
 import { initGit, onGitChange, refreshGit } from './git.js';
 import { initMusicOrb } from './music-orb.js';
 import { initExtras } from './extras.js';
+import { initLinters } from './linters.js';
+import { initHtmlPreview, previewAssets, previewFilesChanged } from './html-preview-view.js';
 import { dockHeight, initTerminal, onTerminalOutput, setDockHeight, showTerminal } from './terminal.js';
-import { addRoot, decorateTree, initSearch, onWorkspaceChange, renderOutline, renderTree, treeBackgroundMenu } from './explorer.js';
+import { addRoot, decorateTree, expandedDirs, initSearch, onTreeRendered, onWorkspaceChange, renderOutline, renderTree, treeBackgroundMenu } from './explorer.js';
 import * as ui from './ui.js';
 
 const { $ } = ui;
@@ -73,7 +79,7 @@ function chordOf(event) {
   return chord + key;
 }
 
-const TERMINAL_CHORDS = /^(Ctrl-Shift-.+|Ctrl-Alt-.+|Alt-Shift-T|Ctrl-J|Ctrl-Ñ|Ctrl-Tab|F11|Ctrl-[+=0-]|Ctrl--)$/;
+const TERMINAL_CHORDS = /^(Ctrl-%|Ctrl-Shift-.+|Ctrl-Alt-.+|Alt-Shift-T|Ctrl-J|Ctrl-Ñ|Ctrl-Tab|F11|Ctrl-[+=0-]|Ctrl--)$/;
 let pendingChord = null;
 let pendingTimer = null;
 
@@ -84,6 +90,8 @@ function findCommand(chord) {
 function onKeyDown(event) {
   if (event.key === 'Escape') {
     pendingChord = null;
+    // Con un cuadro abierto encima de las diferencias, Escape cierra solo el cuadro.
+    if (!$('dialog-modal').classList.contains('is-open')) closeDiff();
     ui.dismissDialog();
     ui.closePalette();
     ui.closeContextMenu();
@@ -93,7 +101,7 @@ function onKeyDown(event) {
     $('file-mention-popover').classList.remove('is-open');
     return;
   }
-  if ($('dialog-modal').classList.contains('is-open') || ui.isPaletteOpen() || isSettingsModalOpen()) return;
+  if ($('dialog-modal').classList.contains('is-open') || ui.isPaletteOpen() || isSettingsModalOpen() || isDiffOpen()) return;
   const chord = chordOf(event);
   if (!chord) return;
   // AltGr llega como Ctrl+Alt: no robar caracteres como { } [ ] @.
@@ -143,8 +151,26 @@ function initKeys() {
     if (BROWSER_CHORDS.has(chordOf(event))) event.preventDefault();
   });
   window.addEventListener('contextmenu', (event) => {
+    if (openEditorMenu(event)) return;
     if (!event.target.closest('input, textarea, .cm-content')) event.preventDefault();
   });
+}
+
+/** Menú del editor: sustituye al del navegador en los dos paneles de código. */
+function openEditorMenu(event) {
+  const host = event.target.closest('#editor-primary .cm-content, #editor-split .cm-content');
+  if (!host) return false;
+  event.preventDefault();
+  const view = EditorView.findFromDOM(host);
+  const position = view.posAtCoords({ x: event.clientX, y: event.clientY });
+  // Fuera de la selección, el clic derecho mueve el cursor a donde se pulsa.
+  if (position !== null && !view.state.selection.ranges.some((r) => position >= r.from && position <= r.to && !r.empty)) {
+    view.dispatch({ selection: { anchor: position } });
+  }
+  view.focus();
+  const ids = ['go.definition', 'go.peek', 'go.references', 'edit.rename', '-', 'edit.cut', 'edit.copy', 'edit.paste'];
+  ui.openContextMenu(event.clientX, event.clientY, ids.map((id) => (id === '-' ? { divider: true } : { label: commands.get(id).label, run: () => run(id) })));
+  return true;
 }
 
 /* ---------- Botones fijos ---------- */
@@ -340,6 +366,39 @@ function refreshAfterTerminal() {
   }, 1500);
 }
 
+/* ---------- Vigilancia del disco (watch.rs) ---------- */
+let watchTimer = null;
+let watched = '';
+/** Se vuelve a enviar solo cuando cambian las carpetas expandidas o los archivos abiertos. */
+function syncWatch() {
+  clearTimeout(watchTimer);
+  watchTimer = setTimeout(() => {
+    const request = {
+      roots: docs.workspace.roots.map((r) => r.path),
+      dirs: expandedDirs(),
+      files: [...docs.allDocs().filter((d) => d.path && !d.config).map((d) => d.path), ...previewAssets()],
+    };
+    const key = JSON.stringify(request);
+    if (key === watched) return;
+    watched = key;
+    invoke('watch_set', request).catch((error) => {
+      watched = '';
+      console.error(error);
+    });
+  }, 200);
+}
+
+let treeTimer = null;
+function onDiskChange({ files, tree }) {
+  if (files.length) {
+    docs.checkExternalChanges(files).catch(ui.showError);
+    previewFilesChanged(files);
+  }
+  if (!tree) return;
+  clearTimeout(treeTimer);
+  treeTimer = setTimeout(() => renderTree().then(refreshGit).catch(ui.showError), 150);
+}
+
 /* ---------- Reacciones a cambios ---------- */
 let outlineTimer = null;
 const scheduleOutline = () => {
@@ -370,6 +429,7 @@ function onDocumentsChange(kind) {
     }, 350);
   }
   if (kind !== 'breakpoints') scheduleOutline();
+  if (kind !== 'content') syncWatch();
   persist();
 }
 
@@ -385,7 +445,13 @@ async function start() {
   initGit();
   initLsp();
   initDebug();
+  onServerReady(scheduleOutline);
+  onTreeRendered(syncWatch);
+  await listen('kuro://fs', (event) => onDiskChange(event.payload));
   initExtras();
+  initLinters();
+  initHtmlPreview({ onAssets: syncWatch });
+  initInlineAi({ openSettings: () => openSettingsModal('models') });
   initMusicOrb(false);
   $('status-tasks')?.addEventListener('click', () => run('run.task'));
   onGitChange((status) => {
@@ -428,11 +494,6 @@ async function start() {
   window.addEventListener('focus', () => {
     docs.checkExternalChanges().then(renderTree).then(refreshGit).catch(ui.showError);
   });
-  setInterval(() => {
-    if (document.hasFocus()) {
-      docs.checkExternalChanges().then(renderTree).then(refreshGit).catch(() => {});
-    }
-  }, 5000);
 
   await renderTree();
   await loadKeymap();

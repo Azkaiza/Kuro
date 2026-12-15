@@ -727,7 +727,18 @@ input, textarea, .cm-content { user-select: text; }
 /* ---------- Terminal y Git ---------- */
 :root { --dock-height: 220px; }
 #terminal-hosts { height: var(--dock-height); }
-.term-host { height: 100%; }
+.term-tab { height: 100%; min-width: 0; }
+.term-tab:not(.hidden) { display: flex; }
+.term-pane { position: relative; min-width: 0; height: 100%; border-top: 2px solid transparent; }
+.term-host { height: 100%; overflow: hidden; }
+.term-tab.is-split .term-pane.is-focused { border-top-color: var(--accent-vermilion); }
+.term-tab.is-split .term-pane:not(.is-focused) { opacity: 0.65; }
+.term-pane-close { display: none; position: absolute; top: 0; right: 14px; z-index: 6; width: 16px; line-height: 14px; border-radius: 4px; background: var(--bg-surface); color: var(--text-secondary); }
+.term-tab.is-split .term-pane:hover .term-pane-close, .term-pane-close:focus-visible { display: block; }
+.term-pane-close:hover { color: var(--accent-vermilion); }
+.term-divider { flex: none; width: 5px; margin: 0 2px; cursor: col-resize; touch-action: none; border-left: 1px solid var(--border-hairline); }
+.term-divider:hover, .term-divider:focus-visible { background: var(--border-hairline); }
+#terminal-sessions button:disabled { opacity: 0.4; }
 .dock-resize { height: 4px; cursor: ns-resize; touch-action: none; }
 .dock-resize:hover { background: var(--border-hairline); }
 .term-chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; border-radius: 4px; border: 1px solid transparent; font: 400 10px/14px 'Source Code Pro', monospace; color: var(--text-secondary); white-space: nowrap; }
@@ -747,6 +758,7 @@ input, textarea, .cm-content { user-select: text; }
 #bottom-panel-problems { height: var(--dock-height); }
 .problem-row { display: flex; align-items: center; gap: 6px; width: 100%; padding: 2px 4px; border-radius: 4px; text-align: left; font: 400 11px/16px 'Source Code Pro', monospace; color: var(--text-secondary); }
 .problem-row:hover { background: var(--bg-subtle); }
+.problem-origin { flex: none; padding: 0 4px; border-radius: 4px; border: 1px solid var(--border-hairline); font-size: 9px; line-height: 13px; }
 .problem-dot { width: 6px; height: 6px; flex: none; border-radius: 9999px; background: var(--text-muted); }
 .problem-dot.is-error { background: var(--accent-vermilion); }
 #rail-panel-diagnostics .problem-row { flex-wrap: wrap; row-gap: 0; margin-bottom: 4px; }
@@ -809,3 +821,22 @@ html[data-ruler] .cm-content {
 .tab-pin { font-size: 12px; }
 .music-track { cursor: pointer; position: relative; overflow: visible; }
 .music-track::after { content: ''; position: absolute; inset: -6px 0; }
+
+/* Vista de diferencias en paralelo */
+.kuro-diff-overlay { position: fixed; inset: 0; z-index: 55; display: flex; padding: 32px; background: rgb(0 0 0 / 0.35); }
+.kuro-diff-box { display: flex; flex-direction: column; flex: 1; min-width: 0; overflow: hidden; }
+.kuro-diff-files { width: 220px; flex-shrink: 0; overflow-y: auto; display: flex; flex-direction: column; }
+.kuro-diff-file { flex-shrink: 0; padding: 5px 10px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); }
+.kuro-diff-file:hover, .kuro-diff-file.is-active { background: var(--bg-subtle); color: var(--text-primary); }
+.kuro-diff-del { background: color-mix(in srgb, var(--accent-vermilion) 16%, transparent); }
+.kuro-diff-add { background: color-mix(in srgb, #3f9d5a 18%, transparent); }
+.kuro-diff-gap { background: color-mix(in srgb, var(--bg-subtle) 70%, transparent); }
+
+/* ---------- Vista previa de HTML ---------- */
+.html-tool { display: inline-flex; align-items: center; gap: 4px; padding: 2px 5px; border-radius: 4px; color: var(--text-secondary); }
+.html-tool.hidden { display: none; }
+.html-tool:hover { background: var(--bg-subtle); color: var(--text-primary); }
+.html-tool[aria-pressed="true"] { background: var(--bg-subtle); color: var(--text-primary); }
+.html-stage { position: relative; overflow: hidden; background: var(--bg-subtle); }
+/* Fondo blanco como en un navegador: la página no hereda el tema de Kuro. */
+.html-frame { position: absolute; top: 0; border: 0; background: #fff; transform-origin: top left; }

@@ -1,13 +1,15 @@
 // Cliente LSP: sincroniza documentos con los servidores instalados y pinta sus respuestas.
 
-import { insertCompletionText, pickedCompletion } from '@codemirror/autocomplete';
+import { insertCompletionText, pickedCompletion, snippet } from '@codemirror/autocomplete';
 import { setDiagnostics } from '@codemirror/lint';
+import { mergeSources } from './linters-helpers.js';
 import { Channel, invoke } from '@tauri-apps/api/core';
 import * as docs from './documents.js';
 import { providers, setSemanticTokens, setSignature } from './editor-setup.js';
 import { $, askText, confirmAction, el, openPalette, fuzzy, showError, toast } from './ui.js';
-import { applyTextEditsToString, decodeSemanticTokens, incrementalRangeFromStrings, planWorkspaceEdit, validateWorkspaceEditDocs } from './lsp-helpers.js';
+import { applyTextEditsToString, decodeSemanticTokens, fromLspSnippet, incrementalRangeFromStrings, normalizeSymbols, planWorkspaceEdit, validateWorkspaceEditDocs } from './lsp-helpers.js';
 import { renderMarkdown } from './markdown.js';
+import { lspViewHooks, openPeek, peekSlice, refreshLspViews } from './lsp-view.js';
 
 const SEMANTIC_TYPES = ['namespace', 'type', 'class', 'enum', 'interface', 'struct', 'typeParameter', 'parameter', 'variable', 'property', 'enumMember', 'event', 'function', 'method', 'macro', 'keyword', 'modifier', 'comment', 'string', 'number', 'regexp', 'operator', 'decorator'];
 
@@ -44,8 +46,22 @@ const COMPLETION_TYPES = { 2: 'method', 3: 'function', 4: 'function', 5: 'proper
 
 const servers = new Map(); // `${lenguaje}|${raíz}` → servidor
 const diagnostics = new Map(); // ruta en minúsculas → { path, items }
+// Cada linter externo tiene su mapa: ni el servidor borra sus avisos ni los recibe.
+const external = { eslint: new Map(), ruff: new Map() };
+const allDiagnostics = () => mergeSources([['lsp', diagnostics], ...Object.entries(external)]);
+let externalFormatter = null;
+let problemNotes = () => [];
+export const setExternalFormatter = (format) => {
+  externalFormatter = format;
+};
+export const setProblemNotes = (provider) => {
+  problemNotes = provider;
+};
 const declined = new Set();
 const trustPrompts = new Map();
+const readyListeners = [];
+/** Avisa cuando un servidor queda listo (el Outline pasa a usarlo). */
+export const onServerReady = (listener) => readyListeners.push(listener);
 
 /* ---------- Rutas y posiciones ---------- */
 const toUri = (path) =>
@@ -123,6 +139,7 @@ function onMessage(server, raw) {
       } else {
         post(server, { id: message.id, result: null }).catch(console.error);
         if (message.method === 'workspace/semanticTokens/refresh') refreshSemantic(server);
+        if (message.method === 'workspace/inlayHint/refresh') refreshLspViews();
       }
     } else if (message.method === 'textDocument/publishDiagnostics') {
       publish(message.params);
@@ -147,7 +164,10 @@ function progress(server, { token, value }) {
   }
   const current = [...server.progress.values()].pop();
   // Al terminar de indexar el servidor sabe más: volver a pedir los colores.
-  if (server.busy && !current) refreshSemantic(server);
+  if (server.busy && !current) {
+    refreshSemantic(server);
+    refreshLspViews();
+  }
   server.busy = Boolean(current);
   const percent = current?.percentage === undefined ? '' : ` ${current.percentage}%`;
   $('status-message').textContent = current ? `${server.name.toUpperCase()} · ${current.title.toUpperCase()}${percent}` : 'IDLE';
@@ -166,8 +186,10 @@ export function askTrust(root, name, title = 'Run language servers in this folde
         'Trust and Run',
         { safe: true },
       ).then(async (yes) => {
-        if (yes) await invoke('lsp_trust', { root });
-        else declined.add(root);
+        if (yes) {
+          await invoke('lsp_trust', { root });
+          window.dispatchEvent(new Event('kuro:trust'));
+        } else declined.add(root);
         trustPrompts.delete(root);
         return yes;
       }),
@@ -225,14 +247,17 @@ async function start(server) {
     capabilities: {
       general: { positionEncodings: ['utf-16'] },
       window: { workDoneProgress: true },
-      workspace: { configuration: true, workspaceFolders: true, applyEdit: true, symbol: {}, semanticTokens: { refreshSupport: true } },
+      workspace: { configuration: true, workspaceFolders: true, applyEdit: true, symbol: {}, semanticTokens: { refreshSupport: true }, inlayHint: { refreshSupport: true } },
       textDocument: {
         synchronization: { didSave: true },
-        completion: { completionItem: { snippetSupport: false, documentationFormat: ['markdown', 'plaintext'], resolveSupport: { properties: ['documentation', 'detail'] } } },
+        completion: { contextSupport: true, completionItem: { snippetSupport: true, documentationFormat: ['markdown', 'plaintext'], resolveSupport: { properties: ['documentation', 'detail'] } } },
         signatureHelp: { signatureInformation: { parameterInformation: { labelOffsetSupport: true } } },
         semanticTokens: { requests: { full: true }, tokenTypes: SEMANTIC_TYPES, tokenModifiers: [], formats: ['relative'] },
         hover: { contentFormat: ['markdown', 'plaintext'] },
         publishDiagnostics: {},
+        documentHighlight: {},
+        inlayHint: {},
+        documentSymbol: { hierarchicalDocumentSymbolSupport: true },
         definition: { linkSupport: true },
         declaration: { linkSupport: true },
         typeDefinition: { linkSupport: true },
@@ -252,6 +277,8 @@ async function start(server) {
   renderProblems();
   docs.updateStatus();
   sync();
+  refreshLspViews();
+  readyListeners.forEach((listener) => listener());
 }
 
 function ensureServer(language, root) {
@@ -360,7 +387,7 @@ async function applyWorkspaceEdit(edit) {
 
   for (const { path, file, updated } of closed) {
     try {
-      await invoke('write_file', { path, text: updated, crlf: file.crlf, bom: file.bom, expectedMtime: file.mtime });
+      await invoke('write_file', { path, text: updated, crlf: file.crlf, bom: file.bom, encoding: file.encoding, expectedMtime: file.mtime });
     } catch (error) {
       if (error === 'CONFLICT') return fail(`External changes in ${docs.baseName(path)}`);
       throw error;
@@ -420,14 +447,23 @@ function publish({ uri, diagnostics: items }) {
   renderProblems();
 }
 
+export function setExternalDiagnostics(tool, path, items) {
+  const lower = path.toLowerCase();
+  if (items.length) external[tool].set(lower, { path, items });
+  else external[tool].delete(lower);
+  const doc = docs.allDocs().find((d) => d.path?.toLowerCase() === lower);
+  if (doc) paint(doc);
+  renderProblems();
+}
+
 function paint(doc) {
-  const items = diagnostics.get(doc.path.toLowerCase())?.items ?? [];
+  const items = allDiagnostics().get(doc.path.toLowerCase())?.items ?? [];
   docs.dispatchToDoc(doc.id, (state) => {
     const marks = items
       .map((item) => {
         const from = toOffset(state.doc, item.range.start);
         const to = Math.max(toOffset(state.doc, item.range.end), from);
-        return { from, to, severity: SEVERITY[item.severity] ?? 'error', message: item.message, source: item.source };
+        return { from, to, severity: SEVERITY[item.severity] ?? 'error', message: item.message, source: item.origin };
       })
       .sort((a, b) => a.from - b.from);
     return setDiagnostics(state, marks);
@@ -435,14 +471,14 @@ function paint(doc) {
 }
 
 /** Errores y avisos ordenados por archivo y línea. */
-function problems() {
-  return [...diagnostics.values()]
+export function problems() {
+  return [...allDiagnostics().values()]
     .filter((entry) => rootFor(entry.path))
     .sort((a, b) => a.path.localeCompare(b.path))
     .flatMap((entry) =>
       entry.items
         .filter((item) => (item.severity ?? 1) <= 2)
-        .map((item) => ({ path: entry.path, severity: item.severity ?? 1, message: item.message.split('\n')[0], line: item.range.start.line + 1, column: item.range.start.character }))
+        .map((item) => ({ path: entry.path, severity: item.severity ?? 1, message: item.message.split('\n')[0], line: item.range.start.line + 1, column: item.range.start.character, origin: item.origin }))
         .sort((a, b) => a.line - b.line),
     );
 }
@@ -454,6 +490,7 @@ function problemRow(problem) {
   row.append(
     el('span', `problem-dot${problem.severity === 1 ? ' is-error' : ''}`),
     el('span', 'text-on-surface shrink-0', `${docs.relativePath(problem.path)}:${problem.line}`),
+    el('span', 'problem-origin', problem.origin),
     el('span', 'truncate', problem.message),
   );
   row.addEventListener('click', () => docs.openPath(problem.path, { line: problem.line, column: problem.column }).catch(showError));
@@ -478,15 +515,17 @@ function serverNote(server) {
 }
 
 let renderTimer = null;
+export const refreshProblems = () => renderProblems();
 function renderProblems() {
   clearTimeout(renderTimer);
   renderTimer = setTimeout(() => {
     const list = problems().slice(0, 300);
     const running = [...servers.values()];
     const empty = () => el('p', 'empty-state', running.length ? 'No problems reported.' : 'Open a source file to start its language server.');
-    $('problems-list').replaceChildren(...(list.length ? list.map(problemRow) : [empty()]));
-    $('diagnostics-list').replaceChildren(...running.map(serverNote), ...(list.length ? list.map(problemRow) : [empty()]));
-    $('diagnostics-title').textContent = running.length ? `LSP · ${list.length} NOTICE${list.length === 1 ? '' : 'S'}` : 'LSP · NOT RUNNING';
+    $('problems-list').replaceChildren(...problemNotes(), ...(list.length ? list.map(problemRow) : [empty()]));
+    $('diagnostics-list').replaceChildren(...running.map(serverNote), ...problemNotes(), ...(list.length ? list.map(problemRow) : [empty()]));
+    const count = `${list.length} NOTICE${list.length === 1 ? '' : 'S'}`;
+    $('diagnostics-title').textContent = running.length ? `LSP · ${count}` : list.length ? `LINT · ${count}` : 'LSP · NOT RUNNING';
     document.querySelector('[data-bottom-tab="problems"]').textContent = list.length ? `Problems (${list.length})` : 'Problems';
     $('diagnostics-dot').classList.toggle('hidden', !list.some((p) => p.severity === 1));
   }, 100);
@@ -543,6 +582,52 @@ async function locate(method, title, position) {
 }
 
 export const goToDefinition = () => locate('definition', 'definitions');
+
+/** Mientras indexa, rust-analyzer descarta peticiones con «content modified»: se insiste un poco. */
+async function requestSettled(server, method, params, tries = 4) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await request(server, method, params);
+    } catch (error) {
+      if (!/content modified/i.test(error.message)) throw error;
+      if (attempt >= tries) throw new Error(`${server.name} is still loading; try again in a moment`);
+      await new Promise((resolve) => setTimeout(resolve, 600));
+    }
+  }
+}
+
+/** La definición bajo la línea actual, sin salir del archivo. */
+export async function peekDefinition() {
+  const context = cursorContext();
+  if (!context) return;
+  const { view, server, params } = context;
+  const at = view.state.selection.main.head;
+  const sent = view.state.doc;
+  const result = await requestSettled(server, 'textDocument/definition', params);
+  const locations = [result ?? []].flat().map(asLocation);
+  // A medio indexar, «no hay definición» no significa que no la haya.
+  if (!locations.length) return toast(server.busy ? `${server.name.toUpperCase()} · STILL INDEXING, TRY AGAIN` : 'NO DEFINITIONS FOUND');
+  const [target] = locations;
+  // Si está abierto se enseña lo que hay en el editor, con sus cambios sin guardar.
+  const open = docs.allDocs().find((d) => d.path?.toLowerCase() === target.path.toLowerCase());
+  const text = open ? open.state.doc.toString() : (await invoke('read_file', { path: target.path })).text;
+  if (view.state.doc !== sent) return;
+  const more = locations.length > 1 ? ` · 1 of ${locations.length}` : '';
+  openPeek(view, at, {
+    ...peekSlice(text, target.line),
+    title: `${docs.relativePath(target.path)}:${target.line}${more}`,
+    open: () => openLocation(target).catch(showError),
+  });
+}
+
+/* Apariciones y pistas: sin servidor o sin soporte se devuelve null y no se dibuja nada. */
+async function askServer(state, method, capability, extra) {
+  const doc = docOf(state);
+  const server = serverFor(doc);
+  if (!server || server.status !== 'ready' || !server.capabilities?.[capability]) return null;
+  sync();
+  return request(server, method, { textDocument: { uri: toUri(doc.path) }, ...extra }).catch(() => null);
+}
 export const goToDeclaration = () => locate('declaration', 'declarations');
 export const goToTypeDefinition = () => locate('typeDefinition', 'type definitions');
 export const findReferences = () => locate('references', 'references');
@@ -581,11 +666,15 @@ async function complete(context) {
   const word = context.matchBefore(/[\p{L}\p{N}_$]*/u);
   const previous = context.state.sliceDoc(Math.max(0, word.from - 2), word.from);
   const member = /(\.|::|->)$/.test(previous);
-  if (!context.explicit && word.from === word.to && !member) return null;
+  // Además de `.`, `::` y `->`, valen los caracteres que anuncie el servidor (`<`, `:`, `/`...).
+  const typed = context.state.sliceDoc(Math.max(0, context.pos - 1), context.pos);
+  const trigger = server.capabilities?.completionProvider?.triggerCharacters?.includes(typed) ? typed : null;
+  if (!context.explicit && word.from === word.to && !member && !trigger) return null;
   sync();
   const result = await request(server, 'textDocument/completion', {
     textDocument: { uri: toUri(doc.path) },
     position: toPosition(context.state.doc, context.pos),
+    context: trigger ? { triggerKind: 2, triggerCharacter: trigger } : { triggerKind: 1 },
   }).catch(() => null);
   if (!result || context.aborted) return null;
   const items = (Array.isArray(result) ? result : result.items).slice();
@@ -610,7 +699,9 @@ async function complete(context) {
       boost: Math.max(-99, 99 - index),
       info: () => documentation(item),
       apply: (view, completion, from, to) => {
-        view.dispatch({ ...insertCompletionText(view.state, insert, start ?? from, to), annotations: pickedCompletion.of(completion) });
+        // insertTextFormat 2: snippet, con campos que se recorren con Tab.
+        if (item.insertTextFormat === 2) snippet(fromLspSnippet(insert))(view, completion, start ?? from, to);
+        else view.dispatch({ ...insertCompletionText(view.state, insert, start ?? from, to), annotations: pickedCompletion.of(completion) });
         const extra = item.additionalTextEdits?.map((e) => ({ from: toOffset(view.state.doc, e.range.start), to: toOffset(view.state.doc, e.range.end), insert: e.newText }));
         if (extra?.length) view.dispatch({ changes: extra });
       },
@@ -719,18 +810,29 @@ export function serverLabel(doc) {
   return server?.status === 'ready' ? server.name : null;
 }
 
+const canFormat = (server) => server?.status === 'ready' && Boolean(server.capabilities?.documentFormattingProvider);
+
 export async function formatDocument() {
   const doc = docs.activeDoc();
   if (!doc?.path || doc.readOnly) return;
+  const handled = await externalFormatter?.(doc, {
+    manual: true,
+    lsp: async () => canFormat(serverFor(doc)) && (await formatWithServer(doc, serverFor(doc)), true),
+  });
+  if (handled === true) return;
   const server = serverFor(doc);
   if (!server || server.status !== 'ready') {
-    showError('No language server is running for this file.');
+    showError(handled || 'No language server is running for this file.');
     return;
   }
   if (!server.capabilities?.documentFormattingProvider) {
     showError(`${server.name} does not support document formatting.`);
     return;
   }
+  await formatWithServer(doc, server);
+}
+
+async function formatWithServer(doc, server) {
   sync();
   const sent = doc.state.doc;
   const edits = await request(server, 'textDocument/formatting', {
@@ -740,6 +842,46 @@ export async function formatDocument() {
   if (!Array.isArray(edits) || !edits.length) return;
   if (doc.state.doc !== sent) return toast('FILE CHANGED · FORMAT AGAIN');
   docs.dispatchToDoc(doc.id, (state) => ({ changes: toChanges(state.doc, edits) }));
+}
+
+const FORMAT_WAIT = 3000;
+
+/** Formatea antes de guardar si el ajuste lo pide. Nunca retrasa el guardado más de unos segundos. */
+export async function formatOnSave(doc) {
+  const language = languageOf(doc)?.[1];
+  const wanted = docs.settings.formatOnSaveByLanguage?.[language] ?? docs.settings['editor.formatOnSave'];
+  if (!wanted || doc.readOnly) return;
+  const server = serverFor(doc);
+  const handled = await externalFormatter?.(doc, {
+    manual: false,
+    lsp: async () => canFormat(server) && (await formatOnSaveWithServer(doc, server), true),
+  });
+  if (handled === true || !canFormat(server)) return;
+  await formatOnSaveWithServer(doc, server);
+}
+
+async function formatOnSaveWithServer(doc, server) {
+  sync();
+  const sent = doc.state.doc;
+  let timer;
+  const edits = await Promise.race([
+    request(server, 'textDocument/formatting', { textDocument: { uri: toUri(doc.path) }, options: docs.formattingOptions(doc) }),
+    new Promise((resolve) => {
+      timer = setTimeout(resolve, FORMAT_WAIT, null);
+    }),
+  ]);
+  clearTimeout(timer);
+  if (!Array.isArray(edits) || !edits.length || doc.state.doc !== sent) return;
+  docs.dispatchToDoc(doc.id, (state) => ({ changes: toChanges(state.doc, edits) }));
+}
+
+/** Árbol de símbolos del servidor; null si no hay ninguno que lo ofrezca. */
+export async function documentSymbols(doc) {
+  const server = serverFor(doc);
+  if (server?.status !== 'ready' || !server.capabilities?.documentSymbolProvider) return null;
+  sync();
+  const result = await request(server, 'textDocument/documentSymbol', { textDocument: { uri: toUri(doc.path) } }).catch(() => null);
+  return result ? normalizeSymbols(result) : null;
 }
 
 export async function renameSymbol() {
@@ -823,7 +965,12 @@ export async function codeAction() {
 }
 
 export function initLsp() {
+  lspViewHooks.highlights = (state, position) => askServer(state, 'textDocument/documentHighlight', 'documentHighlightProvider', { position });
+  lspViewHooks.inlayHints = (state, range) => askServer(state, 'textDocument/inlayHint', 'inlayHintProvider', { range });
+  lspViewHooks.inlayEnabled = () => docs.settings['editor.inlayHints.enabled'] !== false;
+  window.addEventListener('kuro:settings', refreshLspViews);
   providers.complete = complete;
+  docs.setFormatter(formatOnSave);
   providers.hover = hover;
   providers.signature = (view) => signature(view).catch(() => {});
   providers.definitionClick = (view, position) => {

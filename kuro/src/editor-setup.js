@@ -1,10 +1,21 @@
 // Configuración de CodeMirror con la estética editorial de la maqueta.
 
-import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from '@codemirror/autocomplete';
-import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+import {
+  acceptCompletion,
+  autocompletion,
+  clearSnippet,
+  closeBrackets,
+  closeBracketsKeymap,
+  completionKeymap,
+  completionStatus,
+  nextSnippetField,
+  prevSnippetField,
+  snippetKeymap,
+} from '@codemirror/autocomplete';
+import { defaultKeymap, history, historyKeymap, indentLess, indentMore } from '@codemirror/commands';
 import { bracketMatching, foldGutter, foldKeymap, HighlightStyle, indentOnInput, indentUnit, syntaxHighlighting } from '@codemirror/language';
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
-import { Compartment, EditorState, Facet, RangeSet, StateEffect, StateField } from '@codemirror/state';
+import { Compartment, EditorState, Facet, Prec, RangeSet, StateEffect, StateField } from '@codemirror/state';
 import {
   crosshairCursor,
   Decoration,
@@ -22,11 +33,19 @@ import {
   showTooltip,
 } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
+import { createCompletionSource, languageCompletions } from './completions/index.js';
+import { tabChain } from './fim-helpers.js';
+import { acceptGhost, inlineCompletion, inlineProvider } from './ghost-text.js';
+import { gitGutter } from './git-gutter.js';
+import { lspView } from './lsp-view.js';
+import { visualExtensions } from './editor-visuals.js';
+import { mergeConflicts } from './merge-conflicts.js';
 
 /* ---------- Enganches del servidor de lenguaje (los rellena lsp.js) ---------- */
 export const providers = {
   docId: Facet.define({ combine: (values) => values[0] }),
   complete: null,
+  userSnippets: null,
   hover: null,
   definitionClick: null,
   signature: null,
@@ -92,94 +111,17 @@ const semanticField = StateField.define({
   provide: (field) => EditorView.decorations.from(field),
 });
 
-const HTML5_BOILERPLATE = `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Document</title>
-</head>
-<body>
-  
-</body>
-</html>`;
-
-// Catálogo local de autocompletado (funciona incluso sin LSP activo).
-const BASE_CATALOG = [
-  { label: 'html', type: 'keyword', detail: 'Emmet HTML5', info: 'Plantilla inicial HTML5', apply: HTML5_BOILERPLATE },
-  { label: 'html:5', type: 'keyword', detail: 'Emmet HTML5', info: 'Plantilla inicial HTML5', apply: HTML5_BOILERPLATE },
-  { label: '!', type: 'keyword', detail: 'Emmet HTML5', info: 'Plantilla inicial HTML5', apply: HTML5_BOILERPLATE },
-  { label: 'script', type: 'keyword', detail: 'Emmet', apply: '<script src=""></script>' },
-  { label: 'link:css', type: 'keyword', detail: 'Emmet', apply: '<link rel="stylesheet" href="styles.css">' },
-  { label: 'style', type: 'keyword', detail: 'Emmet', apply: '<style>\n  \n</style>' },
-  { label: 'div', type: 'keyword', detail: 'Emmet', apply: '<div></div>' },
-  { label: 'main:py', type: 'keyword', detail: 'Python', apply: "if __name__ == '__main__':\n    " },
-  { label: 'def', type: 'keyword', detail: 'Python', apply: 'def nombre():\n    pass' },
-  { label: 'main:rs', type: 'keyword', detail: 'Rust', apply: 'fn main() {\n    \n}' },
-  { label: 'fn', type: 'keyword', detail: 'Rust', apply: 'fn nombre() {\n    \n}' },
-  { label: 'test:rs', type: 'keyword', detail: 'Rust', apply: '#[test]\nfn test_nombre() {\n    \n}' },
-  { label: 'main:c', type: 'keyword', detail: 'C/C++', apply: '#include <stdio.h>\n\nint main() {\n    return 0;\n}' },
-  { label: 'clg', type: 'function', detail: 'JS/TS', apply: 'console.log();' },
-  { label: 'arrow', type: 'keyword', detail: 'JS/TS', apply: 'const nombre = () => {\n  \n};' },
-  { label: 'flex', type: 'keyword', detail: 'CSS', apply: 'display: flex;\nalign-items: center;\njustify-content: center;' },
-  { label: 'grid', type: 'keyword', detail: 'CSS', apply: 'display: grid;\ngrid-template-columns: repeat(auto-fit, minmax(200px, 1fr));\ngap: 1rem;' },
-  { label: 'print', type: 'function', info: 'Imprime en consola (Python)', apply: 'print()' },
-  { label: 'println!', type: 'function', info: 'Imprime con salto de línea (Rust)', apply: 'println!("");' },
-  { label: 'console.log', type: 'function', info: 'Imprime en consola (JS/TS)', apply: 'console.log();' },
-  { label: 'function', type: 'keyword', info: 'Declaración de función' },
-  { label: 'async', type: 'keyword', info: 'Función asíncrona' },
-  { label: 'await', type: 'keyword', info: 'Esperar promesa' },
-  { label: 'return', type: 'keyword', info: 'Retornar valor' },
-  { label: 'import', type: 'keyword', info: 'Importar módulo' },
-  { label: 'export', type: 'keyword', info: 'Exportar símbolo' },
-  { label: 'const', type: 'keyword', info: 'Constante' },
-  { label: 'let', type: 'keyword', info: 'Variable local' },
-  { label: 'def', type: 'keyword', info: 'Definir función (Python)' },
-  { label: 'class', type: 'keyword', info: 'Definir clase' },
-  { label: 'struct', type: 'keyword', info: 'Definir estructura (Rust)' },
-  { label: 'impl', type: 'keyword', info: 'Implementación (Rust)' },
-  { label: 'match', type: 'keyword', info: 'Pattern matching (Rust)' },
-  { label: 'for', type: 'keyword', info: 'Bucle for' },
-  { label: 'while', type: 'keyword', info: 'Bucle while' },
-  { label: 'if', type: 'keyword', info: 'Condicional if' },
-  { label: 'else', type: 'keyword', info: 'Rama else' },
-  { label: 'try', type: 'keyword', info: 'Bloque try' },
-  { label: 'catch', type: 'keyword', info: 'Captura de error' },
-];
-
-function localCompletion(context) {
-  const word = context.matchBefore(/[\w.!:]+/);
-  if (!word || (word.from === word.to && !context.explicit)) return null;
-  const text = context.state.doc.toString();
-  const seen = new Set(BASE_CATALOG.map((c) => c.label));
-  const docWords = [];
-  for (const m of text.matchAll(/\b[A-Za-z_][A-Za-z0-9_]{2,}\b/g)) {
-    const w = m[0];
-    if (!seen.has(w) && w !== word.text) {
-      seen.add(w);
-      docWords.push({ label: w, type: 'text' });
-    }
-    if (docWords.length >= 80) break;
-  }
-  return {
-    from: word.from,
-    options: [...BASE_CATALOG, ...docWords],
-    validFor: /^[\w.!:]*$/,
-  };
-}
-
-// La fuente debe ser siempre la misma función: CodeMirror la identifica por referencia.
-const serverCompletion = [
-  { autocomplete: (context) => providers.complete?.(context) ?? null },
-  { autocomplete: localCompletion },
-];
+// Un solo origen de sugerencias; el lenguaje lo decide la posición del cursor (ver completions/).
+const completionSource = createCompletionSource({
+  lsp: (context) => providers.complete?.(context) ?? null,
+  userSnippets: (state) => providers.userSnippets?.(state) ?? null,
+});
 
 const languageClient = [
   signatureField,
   signatureTrigger,
   semanticField,
   keymap.of([{ key: 'Escape', run: closeSignature }]),
-  EditorState.languageData.of(() => serverCompletion),
   hoverTooltip((view, position) => providers.hover?.(view, position) ?? null),
   EditorView.domEventHandlers({
     mousedown(event, view) {
@@ -310,7 +252,7 @@ const editorTheme = EditorView.theme({
   '.cm-foldPlaceholder': { backgroundColor: 'var(--bg-subtle)', border: 'none', color: 'var(--text-secondary)' },
 });
 
-const highlight = HighlightStyle.define([
+export const highlight = HighlightStyle.define([
   { tag: [tags.keyword, tags.modifier, tags.operatorKeyword], color: 'var(--text-primary)', fontWeight: '500' },
   { tag: [tags.comment, tags.meta], color: 'var(--text-secondary)', fontStyle: 'italic' },
   { tag: [tags.string, tags.special(tags.string), tags.regexp], color: 'var(--text-secondary)' },
@@ -324,79 +266,27 @@ const highlight = HighlightStyle.define([
 ]);
 
 /* ---------- Extensiones ---------- */
-const setGhostEffect = StateEffect.define();
-
-class GhostWidget extends WidgetType {
-  constructor(text) { super(); this.text = text; }
-  toDOM() {
-    const span = document.createElement('span');
-    span.textContent = this.text;
-    span.style.cssText = 'opacity:0.45;font-style:italic;pointer-events:none;white-space:pre;';
-    return span;
-  }
-}
-
-const ghostField = StateField.define({
-  create: () => null,
-  update(value, tr) {
-    for (const e of tr.effects) {
-      if (e.is(setGhostEffect)) return e.value;
-    }
-    if (tr.docChanged || tr.selection) return null;
-    return value;
-  },
-  provide: (f) => EditorView.decorations.from(f, (v) => (v
-    ? Decoration.set([Decoration.widget({ widget: new GhostWidget(v.text), side: 1 }).range(v.pos)])
-    : Decoration.none)),
+// Orden único de Tab: sugerencia abierta → texto fantasma de IA → campo del snippet → sangría.
+export const runTab = tabChain({
+  popupOpen: (view) => completionStatus(view.state) === 'active',
+  completion: acceptCompletion,
+  ghost: acceptGhost,
+  snippet: nextSnippetField,
+  indent: indentMore,
 });
-
-let aiTimer = null;
-let aiSeq = 0;
-const aiAutoComplete = [
-  ghostField,
-  keymap.of([
-    {
-      key: 'Tab',
-      run(view) {
-        const ghost = view.state.field(ghostField, false);
-        if (!ghost) return false;
-        view.dispatch({
-          changes: { from: ghost.pos, to: ghost.pos, insert: ghost.text },
-          selection: { anchor: ghost.pos + ghost.text.length },
-          effects: setGhostEffect.of(null),
-        });
-        return true;
-      },
-    },
-    {
-      key: 'Escape',
-      run(view) {
-        if (!view.state.field(ghostField, false)) return false;
-        view.dispatch({ effects: setGhostEffect.of(null) });
-        return true;
-      },
-    },
-  ]),
-  EditorView.updateListener.of((update) => {
-    if (!update.docChanged || !providers.aiInline) return;
-    clearTimeout(aiTimer);
-    const seq = ++aiSeq;
-    const view = update.view;
-    aiTimer = setTimeout(async () => {
-      const pos = view.state.selection.main.head;
-      const line = view.state.doc.lineAt(pos);
-      if (line.text.trim().length < 3) return;
-      const suggestion = await providers.aiInline(view, pos).catch(() => null);
-      if (!suggestion || seq !== aiSeq || view.state.selection.main.head !== pos) return;
-      view.dispatch({ effects: setGhostEffect.of({ pos, text: suggestion }) });
-    }, 900);
-  }),
+const tabKeymap = [
+  // El salto de campo por defecto de CodeMirror iría por delante: se le quita Tab.
+  snippetKeymap.of([{ key: 'Escape', run: clearSnippet }]),
+  Prec.highest(keymap.of([{ key: 'Tab', run: runTab, shift: (view) => prevSnippetField(view) || indentLess(view) }])),
 ];
+
+inlineProvider.docId = (state) => state.facet(providers.docId);
 
 export const compartments = {
   language: new Compartment(),
   wrap: new Compartment(),
   indent: new Compartment(),
+  visuals: new Compartment(),
 };
 
 export const indentExtensions = (size, tabs = false) => [EditorState.tabSize.of(size), indentUnit.of(tabs ? '\t' : ' '.repeat(size))];
@@ -405,7 +295,7 @@ export function extensions({ readOnly, settings, language = [], docId }) {
   return [
     providers.docId.of(docId),
     languageClient,
-    aiAutoComplete,
+    inlineCompletion,
     breakpointField,
     executionField,
     gutter({
@@ -417,7 +307,10 @@ export function extensions({ readOnly, settings, language = [], docId }) {
     lineNumbers({
       formatNumber: (number) => String(number).padStart(2, '0'),
     }),
+    gitGutter,
     foldGutter(),
+    mergeConflicts,
+    lspView,
     highlightActiveLine(),
     highlightActiveLineGutter(),
     history(),
@@ -429,14 +322,17 @@ export function extensions({ readOnly, settings, language = [], docId }) {
     indentOnInput(),
     bracketMatching(),
     closeBrackets(),
-    autocompletion(),
+    autocompletion({ override: [completionSource] }),
+    languageCompletions,
+    tabKeymap,
     highlightSelectionMatches(),
     search({ top: true }),
-    keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap, ...completionKeymap, indentWithTab]),
+    keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap, ...completionKeymap]),
     syntaxHighlighting(highlight),
     editorTheme,
     EditorState.readOnly.of(readOnly),
     compartments.language.of(language),
+    compartments.visuals.of(visualExtensions(settings)),
     compartments.wrap.of(settings.wordWrap ? EditorView.lineWrapping : []),
     compartments.indent.of(indentExtensions(settings.tabSize)),
   ];

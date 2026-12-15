@@ -1,5 +1,8 @@
 // Lectura de settings.json (usuario y proyecto). Sin DOM, para poder probarlo.
 
+import { normalizeInline } from './fim-helpers.js';
+import { normalizeExternalTools } from './linters-helpers.js';
+
 export const SERVER_SECTIONS = ['rust-analyzer', 'pyright', 'python', 'gopls', 'typescript', 'javascript', 'clangd', 'java', 'dart', 'csharp', 'html', 'css', 'scss', 'less', 'json'];
 
 /** Claves con las que un settings.json de proyecto podría elegir qué ejecutable se lanza. */
@@ -40,6 +43,24 @@ export function parseSettings(text, { project = false } = {}) {
     if (typeof value[key] === 'boolean') clean[key] = value[key];
   }
   if (['auto', 'powershell', 'cmd'].includes(value.terminalShell)) clean.terminalShell = value.terminalShell;
+  // Los perfiles (`terminal.profiles`) los lee y valida Rust; aquí solo el elegido.
+  const defaultProfile = value['terminal.defaultProfile'];
+  if (typeof defaultProfile === 'string' && /^[\w-]{1,40}$/.test(defaultProfile)) clean['terminal.defaultProfile'] = defaultProfile;
+  for (const key of ['editor.formatOnSave', 'editor.inlayHints.enabled', 'editor.indentGuides', 'editor.bracketColors', 'editor.stickyScroll']) {
+    if (typeof value[key] === 'boolean') clean[key] = value[key];
+  }
+  // Desactivar herramientas solo resta; activarlas no salta la confianza de carpeta.
+  if (value['editor.externalTools']) clean['editor.externalTools'] = normalizeExternalTools(value['editor.externalTools']);
+  // Por lenguaje: "[python]": { "editor.formatOnSave": false }.
+  for (const [key, section] of Object.entries(value)) {
+    const language = /^\[([a-z]+)\]$/.exec(key)?.[1];
+    const format = section?.['editor.formatOnSave'];
+    if (language && typeof format === 'boolean') (clean.formatOnSaveByLanguage ??= {})[language] = format;
+  }
+  // Solo en settings.json del usuario: un proyecto no puede activar la IA ni la nube.
+  if (!project && value.aiInlineCompletion && typeof value.aiInlineCompletion === 'object') {
+    clean.aiInlineCompletion = normalizeInline(value.aiInlineCompletion);
+  }
   for (const section of SERVER_SECTIONS) {
     if (value[section] && typeof value[section] === 'object') clean[section] = project ? sanitize(value[section]) : value[section];
   }

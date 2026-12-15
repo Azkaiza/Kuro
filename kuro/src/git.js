@@ -1,7 +1,11 @@
 // Panel de control de versiones sobre el git instalado.
 
 import { invoke } from '@tauri-apps/api/core';
-import { activeDoc, allDocs, checkExternalChanges, isDirty, openPath, openVirtual, rootFor, workspace } from './documents.js';
+import { activeDoc, allDocs, checkExternalChanges, docById, isDirty, openPath, openVirtual, rootFor, workspace } from './documents.js';
+import { providers } from './editor-setup.js';
+import { gitGutterHooks, refreshGitGutters } from './git-gutter.js';
+import { mergeHooks } from './merge-conflicts.js';
+import { openDiff } from './diff-view.js';
 import { splitHunks } from './git-helpers.js';
 import { newTerminal } from './terminal.js';
 import { $, askText, confirmAction, dialog, el, openPalette, fuzzy, showError, toast } from './ui.js';
@@ -39,6 +43,9 @@ export async function refreshGit() {
   }
   if (current !== version) return;
   status = next;
+  // Un commit, checkout o stash cambia HEAD.
+  headCache.clear();
+  refreshGitGutters();
   render();
   listeners.forEach((listener) => listener(status));
 }
@@ -119,10 +126,49 @@ export async function applyStash() {
   await checkExternalChanges();
 }
 
+/* ---------- Margen del editor y conflictos ---------- */
+const headCache = new Map(); // ruta → Promise con el texto de HEAD o null
+
+async function readHead(path) {
+  const dir = rootFor(path);
+  const repo = dir && (await invoke('git_status', { root: dir }));
+  if (!repo?.repo || repo.untrusted || !repo.top) return null;
+  const top = repo.top.replaceAll('/', '\\');
+  if (!path.toLowerCase().startsWith(`${top.toLowerCase()}\\`)) return null;
+  const relative = path.slice(top.length + 1).replaceAll('\\', '/');
+  // Con `staged`, «antes» es HEAD y «después» el índice.
+  const sides = await invoke('git_file_versions', { root: dir, path: relative, orig: null, staged: true });
+  // Ni en HEAD ni en el índice: sin seguimiento (o ignorado), no se marca.
+  if (!sides.before && !sides.after) return null;
+  return sides.before.replace(/^\uFEFF/, '');
+}
+
+gitGutterHooks.base = (state) => {
+  const doc = docById(state.facet(providers.docId));
+  // HEAD se lee como UTF-8: en otra codificación todo parecería cambiado.
+  if (!doc?.path || doc.config || doc.readOnly || doc.encoding !== 'utf-8') return Promise.resolve(null);
+  if (!headCache.has(doc.path)) headCache.set(doc.path, readHead(doc.path).catch(() => null));
+  return headCache.get(doc.path);
+};
+
+mergeHooks.compare = (state, sides) => {
+  const doc = docById(state.facet(providers.docId));
+  const name = doc?.name ?? 'conflict';
+  openDiff({ title: `Current ↔ Incoming · ${name}`, files: [{ label: name, name, ...sides }] });
+};
+
 /* ---------- Diferencias ---------- */
 async function showDiff(change, staged) {
-  const text = await git('git_diff', { path: change.path, orig: change.orig, staged });
   const name = change.path.split('/').pop();
+  try {
+    const sides = await git('git_file_versions', { path: change.path, orig: change.orig, staged });
+    openDiff({ title: `${staged ? 'Staged' : 'Changes'} · ${change.path}`, files: [{ label: change.path, name, ...sides }] });
+    return;
+  } catch (error) {
+    // Binarios o archivos enormes: se enseña el parche de siempre.
+    if (String(error) !== 'BINARY') throw error;
+  }
+  const text = await git('git_diff', { path: change.path, orig: change.orig, staged });
   openVirtual({
     id: `diff:${staged ? 'staged' : 'work'}:${change.path}`,
     name: `${name}.diff`,

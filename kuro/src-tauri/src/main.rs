@@ -3,12 +3,20 @@
 mod agent;
 mod chats;
 mod dap;
+mod encoding;
 mod files;
+mod fim;
 mod git;
+mod linters;
 mod lsp;
+mod mcp;
 mod media;
+mod preview;
+mod profiles;
 mod search;
+mod snapshots;
 mod terminal;
+mod watch;
 
 use std::path::PathBuf;
 use tauri::{DragDropEvent, Emitter, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
@@ -37,11 +45,17 @@ fn main() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .register_uri_scheme_protocol(preview::SCHEME, |ctx, request| preview::serve(ctx.app_handle(), &request))
         .manage(files::Access::new(dir))
         .manage(terminal::Terminals::default())
         .manage(lsp::Lsp::default())
         .manage(agent::Chats::default())
         .manage(dap::Dap::default())
+        .manage(fim::Fim::default())
+        .manage(mcp::Mcp::default())
+        .manage(watch::Watch::default())
+        .manage(preview::Preview::default())
+        .manage(linters::Linters::default())
         // Soltar un archivo sobre la ventana es una elección del usuario, como un diálogo.
         .on_window_event(|window, event| {
             if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, position }) = event {
@@ -87,6 +101,12 @@ fn main() {
             terminal::term_write,
             terminal::term_resize,
             terminal::term_close,
+            profiles::terminal_list_profiles,
+            preview::preview_set,
+            preview::preview_asset,
+            linters::linter_detect_all,
+            linters::linter_run,
+            linters::formatter_run,
             git::git_trust,
             git::git_status,
             git::git_stage,
@@ -112,6 +132,14 @@ fn main() {
             dap::dap_start,
             dap::dap_send,
             dap::dap_stop,
+            mcp::mcp_list_servers,
+            mcp::mcp_toggle_server,
+            mcp::mcp_restart_server,
+            mcp::mcp_list_tools,
+            mcp::mcp_call_tool,
+            mcp::mcp_get_logs,
+            mcp::mcp_trust,
+            mcp::mcp_allow_tool,
             agent::ai_settings,
             agent::ai_set_cloud,
             agent::ai_set_key,
@@ -120,6 +148,8 @@ fn main() {
             agent::ai_model_context,
             agent::ai_chat,
             agent::ai_cancel,
+            agent::ai_complete,
+            agent::ai_complete_cancel,
             agent::agent_run_command,
             agent::agent_set_turbo,
             agent::agent_command_risk,
@@ -131,6 +161,14 @@ fn main() {
             search::list_files,
             search::search_files,
             search::replace_files,
+            search::preview_replace,
+            git::git_file_versions,
+            snapshots::snapshot_add,
+            snapshots::snapshot_mark,
+            snapshots::snapshot_list,
+            snapshots::snapshot_before,
+            snapshots::snapshot_restore,
+            watch::watch_set,
             media::media_status,
             media::media_action,
             media::media_stop,
@@ -141,6 +179,7 @@ fn main() {
             if let RunEvent::Exit = event {
                 app.state::<lsp::Lsp>().stop_all();
                 app.state::<dap::Dap>().stop_all();
+                app.state::<mcp::Mcp>().stop_all();
                 media::stop_worker();
             }
         });

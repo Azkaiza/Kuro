@@ -2,6 +2,7 @@
 //! proveedor, nunca una URL, y las claves no vuelven a salir de Rust.
 
 use crate::files::{atomic_write, Access};
+use crate::fim;
 use crate::git::is_trusted;
 use serde::Serialize;
 use serde_json::Value;
@@ -458,6 +459,79 @@ pub fn ai_cancel(chats: State<'_, Chats>, id: u32) -> Result<()> {
         flag.store(true, Ordering::Relaxed);
     }
     Ok(())
+}
+
+/// La casilla de nube del autocompletado se lee del disco: no se fía de la interfaz.
+fn inline_cloud_allowed(access: &Access) -> bool {
+    std::fs::read_to_string(access.data_dir().join("settings.json"))
+        .ok()
+        .and_then(|json| serde_json::from_str::<Value>(&json).ok())
+        .is_some_and(|v| v["aiInlineCompletion"]["allowCloud"] == true)
+}
+
+/// Completado FIM: independiente de `ai_chat`, sin streaming y con plazo de 1,5 s.
+#[tauri::command]
+pub async fn ai_complete(
+    access: State<'_, Access>,
+    fim_state: State<'_, fim::Fim>,
+    provider: String,
+    mut body: Value,
+) -> Result<String> {
+    let kind = Provider::parse(&provider)?;
+    if matches!(kind, Provider::Anthropic | Provider::Google) {
+        return Err("Este proveedor no ofrece FIM".into());
+    }
+    if kind.is_cloud() && !inline_cloud_allowed(&access) {
+        return Err("El autocompletado en la nube está desactivado".into());
+    }
+    let (kind, headers) = headers(&access, &provider)?;
+    let base = provider_base(&access, kind)?;
+    let ollama = kind == Provider::Ollama;
+    fim::clamp_body(&mut body, ollama)?;
+    let url = if ollama {
+        format!("{}/api/generate", base.strip_suffix("/v1").unwrap_or(&base))
+    } else {
+        format!("{base}/completions")
+    };
+    // Se cancela la anterior antes de encolar la nueva.
+    let cancelled = fim_state.begin();
+    let loading = fim_state.loading();
+    tauri::async_runtime::spawn_blocking(move || {
+        if !kind.is_cloud() {
+            return fim::complete_local(&url, &body, ollama, &cancelled, &loading, fim::TIMEOUT);
+        }
+        let body = body.to_string();
+        // En la nube (TLS) no se puede abortar la lectura: el plazo la acota y el resultado se descarta.
+        let mut request = client(kind)
+            .post(url)
+            .config()
+            .timeout_global(Some(fim::TIMEOUT))
+            .build()
+            .header("content-type", "application/json");
+        for (name, value) in headers {
+            request = request.header(name, value);
+        }
+        let mut response = request.send(body).map_err(text_error)?;
+        let status = response.status().as_u16();
+        if status != 200 {
+            return Err(failure(status, response.body_mut().as_reader()));
+        }
+        let text = response.body_mut().read_to_string().map_err(text_error)?;
+        if cancelled.load(Ordering::Relaxed) {
+            return Err(fim::CANCELLED.into());
+        }
+        fim::completion_text(&text)
+    })
+    .await
+    .map_err(text_error)?
+}
+
+#[tauri::command]
+pub fn ai_complete_cancel(fim_state: State<'_, fim::Fim>, load: Option<bool>) {
+    fim_state.cancel();
+    if load == Some(true) {
+        fim_state.abort_loading();
+    }
 }
 
 #[derive(Serialize)]

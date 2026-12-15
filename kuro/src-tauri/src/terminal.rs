@@ -1,7 +1,8 @@
-//! Terminales reales sobre ConPTY. La interfaz no elige un ejecutable: solo una
-//! de las opciones instaladas en el equipo (PowerShell 7, Windows PowerShell o cmd).
+//! Terminales reales sobre ConPTY. La interfaz no elige un ejecutable: envía el
+//! identificador de un perfil (`profiles.rs`).
 
 use crate::files::Access;
+use crate::profiles;
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -31,27 +32,6 @@ fn text_error(error: impl std::fmt::Display) -> String {
     error.to_string()
 }
 
-fn system_root() -> PathBuf {
-    std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into()).into()
-}
-
-/// `auto`: PowerShell 7 si está en el PATH; si no, el de Windows. Siempre con ruta completa.
-fn shell(choice: &str) -> PathBuf {
-    let windows_powershell = || system_root().join("System32\\WindowsPowerShell\\v1.0\\powershell.exe");
-    match choice {
-        "cmd" => return system_root().join("System32\\cmd.exe"),
-        "powershell" => return windows_powershell(),
-        _ => {}
-    }
-    let pwsh = std::env::var_os("PATH").and_then(|path| {
-        std::env::split_paths(&path)
-            .filter(|dir| dir.is_absolute())
-            .map(|dir| dir.join("pwsh.exe"))
-            .find(|exe| exe.is_file())
-    });
-    pwsh.unwrap_or_else(windows_powershell)
-}
-
 fn size(cols: u16, rows: u16) -> PtySize {
     PtySize {
         cols: cols.clamp(2, 500),
@@ -78,6 +58,7 @@ pub async fn term_open(
     on_exit: Channel<u32>,
     choice: Option<String>,
     profile: Option<bool>,
+    root: Option<String>,
 ) -> Result<Opened> {
     if terminals.sessions.lock().map_err(text_error)?.len() >= MAX_TERMINALS {
         return Err("Demasiadas terminales abiertas".into());
@@ -88,17 +69,19 @@ pub async fn term_open(
             .map(PathBuf::from)
             .ok_or("Sin carpeta de usuario")?,
     };
-    let choice = choice.unwrap_or_default();
-    let program = shell(&choice);
+    let list = profiles::available(&access, root.as_deref());
+    let chosen = profiles::resolve(&list, choice.as_deref().unwrap_or("auto"))?;
     let pair = native_pty_system()
         .openpty(size(cols, rows))
         .map_err(text_error)?;
-    let mut command = CommandBuilder::new(&program);
-    if choice != "cmd" {
-        command.arg("-NoLogo");
-        if profile == Some(false) {
-            command.arg("-NoProfile");
-        }
+    let mut command = CommandBuilder::new(&chosen.path);
+    command.args(&chosen.args);
+    if profile == Some(false) && chosen.source == "system" && matches!(chosen.id.as_str(), "pwsh" | "powershell") {
+        command.arg("-NoProfile");
+    }
+    // Sin esto, el inicio de sesión de Git Bash se va a la carpeta personal.
+    if chosen.id == "git-bash" {
+        command.env("CHERE_INVOKING", "1");
     }
     command.cwd(dir);
     command.env("TERM", "xterm-256color");
@@ -137,10 +120,7 @@ pub async fn term_open(
         let _ = on_exit.send(code);
     });
 
-    let name = program
-        .file_stem()
-        .map(|stem| stem.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "shell".into());
+    let name = if chosen.source == "system" { chosen.id } else { chosen.name };
     Ok(Opened { id, shell: name })
 }
 

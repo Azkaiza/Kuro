@@ -198,7 +198,10 @@
             <div id="editor-tabs-bar" class="relative flex items-center gap-5 min-w-0 overflow-x-auto">
               <span id="editor-tab-indicator" class="tab-indicator" aria-hidden="true"></span>
             </div>
-            <span class="font-telemetry text-telemetry text-slate-ink pb-2.5 shrink-0">TARGET BUFFER</span>
+            <div class="flex items-center gap-3 pb-2 shrink-0">
+              <button type="button" id="html-preview-btn" title="Preview HTML" class="hidden html-tool"><span class="material-symbols-outlined text-[15px]" aria-hidden="true">preview</span><span class="font-label text-label-sm">Preview</span></button>
+              <span class="font-telemetry text-telemetry text-slate-ink">TARGET BUFFER</span>
+            </div>
           </div>
 
           <div id="editor-split-grid" class="flex-1 min-h-0 flex overflow-hidden">
@@ -227,6 +230,19 @@
                 </div>
                 <div id="editor-split" class="editor-host flex-1 min-h-0"></div>
                 <div id="md-preview" class="hidden flex-1 min-h-0 overflow-auto px-5 py-3 select-text"></div>
+                <div id="html-preview" class="hidden flex-1 min-h-0 flex flex-col">
+                  <div class="flex items-center gap-1 px-4 py-1 border-b border-hairline-subtle select-none">
+                    <button type="button" id="html-preview-reload" title="Reload Preview" aria-label="Reload Preview" class="html-tool"><span class="material-symbols-outlined text-[15px]" aria-hidden="true">refresh</span></button>
+                    <button type="button" id="html-preview-auto" aria-pressed="true" title="Reload while you type and when files are saved" class="html-tool font-label text-label-sm">Auto-reload</button>
+                    <span id="html-preview-status" class="font-telemetry text-telemetry text-slate-ink truncate"></span>
+                    <span class="flex items-center gap-1 ml-auto" role="group" aria-label="Preview width">
+                      <button type="button" data-viewport="desktop" aria-pressed="true" title="Desktop (1280 px)" aria-label="Desktop (1280 px)" class="html-tool"><span class="material-symbols-outlined text-[15px]" aria-hidden="true">desktop_windows</span></button>
+                      <button type="button" data-viewport="tablet" aria-pressed="false" title="Tablet (768 px)" aria-label="Tablet (768 px)" class="html-tool"><span class="material-symbols-outlined text-[15px]" aria-hidden="true">tablet</span></button>
+                      <button type="button" data-viewport="mobile" aria-pressed="false" title="Mobile (375 px)" aria-label="Mobile (375 px)" class="html-tool"><span class="material-symbols-outlined text-[15px]" aria-hidden="true">smartphone</span></button>
+                    </span>
+                  </div>
+                  <div id="html-preview-stage" class="html-stage flex-1 min-h-0"></div>
+                </div>
               </div>
             </section>
           </div>
@@ -444,6 +460,7 @@
         <span id="status-encoding" class="font-telemetry text-telemetry text-slate-ink">UTF-8</span>
       </div>
       <div class="flex items-center gap-4">
+        <button id="status-ai" type="button" title="Inline AI completion" class="font-telemetry text-telemetry text-slate-ink hover:text-on-surface border border-hairline rounded px-1.5 leading-4 cursor-pointer">AI OFF</button>
         <button id="status-tasks" type="button" title="Run Task (.kuro/tasks.json)" class="font-telemetry text-telemetry text-slate-ink hover:text-on-surface cursor-pointer">TASKS</button>
         <span id="status-message" class="font-telemetry text-telemetry text-slate-ink">IDLE</span>
         <span id="status-language" class="font-telemetry text-telemetry text-on-surface">PLAIN TEXT</span>
@@ -503,6 +520,9 @@
           </button>
           <button type="button" data-settings-tab="permissions" class="settings-nav-btn w-full text-left px-3 py-2 rounded-lg font-label text-label-sm flex items-center gap-2 text-slate-ink hover:text-on-surface hover:bg-surface-subtle focus:outline-none">
             <span class="material-symbols-outlined text-[15px]" aria-hidden="true">shield</span><span>Permissions</span>
+          </button>
+          <button type="button" data-settings-tab="mcp" class="settings-nav-btn w-full text-left px-3 py-2 rounded-lg font-label text-label-sm flex items-center gap-2 text-slate-ink hover:text-on-surface hover:bg-surface-subtle focus:outline-none">
+            <span class="material-symbols-outlined text-[15px]" aria-hidden="true">extension</span><span>MCP Servers</span>
           </button>
           <button type="button" data-settings-tab="interface" class="settings-nav-btn w-full text-left px-3 py-2 rounded-lg font-label text-label-sm flex items-center gap-2 text-slate-ink hover:text-on-surface hover:bg-surface-subtle focus:outline-none">
             <span class="material-symbols-outlined text-[15px]" aria-hidden="true">palette</span><span>Interface</span>

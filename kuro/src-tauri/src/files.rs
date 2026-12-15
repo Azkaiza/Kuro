@@ -1,6 +1,7 @@
 //! Acceso a archivos. La interfaz solo puede leer o escribir dentro de lo que
 //! el usuario abrió con un diálogo nativo (o reabrió desde "recientes").
 
+use crate::encoding;
 use serde::Serialize;
 use std::collections::HashSet;
 use std::fs;
@@ -12,7 +13,6 @@ use tauri_plugin_dialog::DialogExt;
 
 const MAX_FILE_BYTES: u64 = 20 * 1024 * 1024;
 const MAX_RECENT: usize = 20;
-const BOM: &str = "\u{feff}";
 const CONFIG_NAMES: [&str; 2] = ["settings.json", "keymap.json"];
 
 type Result<T> = std::result::Result<T, String>;
@@ -23,6 +23,8 @@ pub struct Access {
     files: Mutex<HashSet<PathBuf>>,
     /// Solo lectura: destinos que devolvió un servidor de lenguaje.
     readable: Mutex<HashSet<PathBuf>>,
+    /// Solo para vigilar cambios: recursos que usa la vista previa de HTML.
+    watchable: Mutex<HashSet<PathBuf>>,
 }
 
 impl Access {
@@ -32,6 +34,7 @@ impl Access {
             roots: Mutex::default(),
             files: Mutex::default(),
             readable: Mutex::default(),
+            watchable: Mutex::default(),
         }
     }
 
@@ -48,6 +51,32 @@ impl Access {
             Ok(real)
         } else {
             Err(format!("Ruta fuera de lo que has abierto: {path}"))
+        }
+    }
+
+    /// Carpeta de proyecto que contiene una ruta ya resuelta.
+    pub fn root_of(&self, real: &Path) -> Option<PathBuf> {
+        lock(&self.roots).ok()?.iter().find(|root| real.starts_with(root)).cloned()
+    }
+
+    pub fn allow_watch(&self, path: &Path) {
+        if let Ok(mut set) = self.watchable.lock() {
+            set.insert(path.to_path_buf());
+        }
+    }
+
+    /// Como `check`, pero admite además los recursos de la vista previa.
+    pub fn check_watch(&self, path: &str) -> Result<PathBuf> {
+        match self.check(path) {
+            Ok(real) => Ok(real),
+            Err(error) => {
+                let real = resolve(Path::new(path))?;
+                if lock(&self.watchable)?.contains(&real) {
+                    Ok(real)
+                } else {
+                    Err(error)
+                }
+            }
         }
     }
 
@@ -81,7 +110,7 @@ impl Access {
         Ok(real)
     }
 
-    fn allow(&self, path: &Path, is_dir: bool) -> Result<String> {
+    pub(crate) fn allow(&self, path: &Path, is_dir: bool) -> Result<String> {
         let real = resolve(path)?;
         let set = if is_dir { &self.roots } else { &self.files };
         lock(set)?.insert(real.clone());
@@ -299,6 +328,10 @@ pub struct FileData {
     bom: bool,
     mtime: u64,
     readonly: bool,
+    /// `utf-8`, `utf-16le`, `utf-16be` o `windows-1252`.
+    encoding: &'static str,
+    /// No se podrían escribir los mismos bytes: se abre solo para leer.
+    lossy: bool,
 }
 
 #[tauri::command]
@@ -310,28 +343,42 @@ pub async fn read_file(access: State<'_, Access>, path: String) -> Result<FileDa
     }
     let modified = mtime(&real);
     let bytes = fs::read(&real).map_err(text_error)?;
-    if bytes.iter().take(8192).any(|byte| *byte == 0) {
-        return Err("Es un archivo binario".into());
-    }
-    let mut text = String::from_utf8(bytes)
-        .map_err(|_| "El archivo no está en UTF-8; no se abre para no dañarlo".to_string())?;
-    let bom = text.starts_with(BOM);
-    if bom {
-        text.drain(..BOM.len());
-    }
+    let mut file = open_bytes(bytes)?;
+    file.mtime = modified;
+    file.readonly |= readonly;
+    Ok(file)
+}
+
+/// Texto para el editor a partir de los bytes del archivo (sin fecha ni permisos).
+fn open_bytes(bytes: Vec<u8>) -> Result<FileData> {
+    let original = bytes.clone();
+    let encoding::Decoded { mut text, bom, encoding } = encoding::decode(bytes).ok_or("Es un archivo binario")?;
     let crlf = text.contains("\r\n");
     let mixed = crlf && text.matches('\n').count() != text.matches("\r\n").count();
     if crlf {
         text = text.replace("\r\n", "\n");
     }
+    // Fuera de UTF-8 se comprueba que guardar sin cambios devuelve el archivo tal cual
+    // (finales de línea mezclados o `\r` sueltos lo impiden).
+    let lossy = encoding != encoding::UTF8 && (text.contains('\r') || encode_text(&text, crlf, bom, encoding)? != original);
     Ok(FileData {
         text,
         crlf,
         mixed,
         bom,
-        mtime: modified,
-        readonly,
+        mtime: 0,
+        readonly: lossy,
+        encoding,
+        lossy,
     })
+}
+
+fn encode_text(text: &str, crlf: bool, bom: bool, encoding: &str) -> Result<Vec<u8>> {
+    if crlf {
+        encoding::encode(&text.replace('\n', "\r\n"), bom, encoding)
+    } else {
+        encoding::encode(text, bom, encoding)
+    }
 }
 
 /// `expected_mtime` evita pisar cambios hechos por otro programa.
@@ -343,6 +390,7 @@ pub async fn write_file(
     crlf: bool,
     bom: bool,
     expected_mtime: Option<u64>,
+    encoding: Option<String>,
 ) -> Result<u64> {
     let real = access.check(&path)?;
     if let Some(expected) = expected_mtime {
@@ -350,15 +398,8 @@ pub async fn write_file(
             return Err("CONFLICT".into());
         }
     }
-    let mut out = if crlf {
-        text.replace('\n', "\r\n")
-    } else {
-        text
-    };
-    if bom {
-        out.insert_str(0, BOM);
-    }
-    atomic_write(&real, out.as_bytes())?;
+    let out = encode_text(&text, crlf, bom, encoding.as_deref().unwrap_or(encoding::UTF8))?;
+    atomic_write(&real, &out)?;
     Ok(mtime(&real))
 }
 
@@ -691,6 +732,23 @@ pub fn focus_window(forward: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn non_utf8_files_keep_their_bytes_through_open_and_save() {
+        let latin = b"a\xf1o\r\nfin\r\n".to_vec();
+        let utf16 = encoding::encode("uno\r\ndos\r\n", true, "utf-16le").unwrap();
+        for original in [latin, utf16] {
+            let file = open_bytes(original.clone()).unwrap();
+            assert!(file.crlf && !file.lossy && !file.readonly);
+            assert!(!file.text.contains('\r'));
+            assert_eq!(encode_text(&file.text, file.crlf, file.bom, file.encoding).unwrap(), original);
+        }
+        // Finales mezclados fuera de UTF-8: solo lectura.
+        let mixed = open_bytes(b"a\xf1o\r\nb\nc".to_vec()).unwrap();
+        assert!(mixed.lossy && mixed.readonly);
+        // En UTF-8 se mantiene el comportamiento de antes.
+        assert!(!open_bytes(b"a\r\nb\nc".to_vec()).unwrap().readonly);
+    }
 
     #[test]
     fn access_allows_root_and_blocks_outside() {

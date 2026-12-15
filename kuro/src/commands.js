@@ -1,5 +1,7 @@
 // Registro de comandos: de aquí salen los menús, la paleta y los atajos.
 
+import { DEFAULT_INLINE } from './fim-helpers.js';
+import { triggerInline } from './ghost-text.js';
 import {
   addCursorAbove,
   addCursorBelow,
@@ -24,14 +26,17 @@ import * as docs from './documents.js';
 import { openSettingsModal } from './settings-modal.js';
 import { addRoot, closeProject, focusSearch, symbols, toggleIgnored } from './explorer.js';
 import { applyStash, newBranch, showBlame, stashChanges } from './git.js';
-import { openChatHistory } from './agent.js';
+import { openChatHistory, openRestorePoints } from './agent.js';
 import { togglePreview } from './extras.js';
+import { toggleHtmlPreview } from './html-preview-view.js';
+import { showLinterStatus } from './linters.js';
 import * as lsp from './lsp.js';
-import { findReferences, goToDeclaration, goToDefinition, goToTypeDefinition, nextProblem, restartServers, showCalls } from './lsp.js';
+import { findReferences, goToDeclaration, goToDefinition, goToTypeDefinition, nextProblem, peekDefinition, restartServers, showCalls } from './lsp.js';
 import { readTasks } from './tasks.js';
-import { newTerminal, runInTerminal } from './terminal.js';
+import { closeActivePane, focusNextPane, newTerminal, pickDefaultProfile, runInTerminal, splitTerminal } from './terminal.js';
 import { isValidChord, normalizeChord } from './keybind-helpers.js';
 import { parseSettings } from './settings-helpers.js';
+import { DEFAULT_EXTERNAL_TOOLS, mergeExternalTools } from './linters-helpers.js';
 import { askText, dialog, isDarkTheme, openBottomTab, openPalette, openRail, refreshPalette, setPanel, setTheme, showError, theme, toast, fuzzy } from './ui.js';
 
 const DEFAULT_SETTINGS = {
@@ -45,6 +50,13 @@ const DEFAULT_SETTINGS = {
   terminalShell: 'auto',
   terminalProfile: true,
   terminalScrollback: 50000,
+  'editor.externalTools': DEFAULT_EXTERNAL_TOOLS,
+  'editor.formatOnSave': false,
+  'editor.inlayHints.enabled': true,
+  'editor.indentGuides': true,
+  'editor.bracketColors': true,
+  'editor.stickyScroll': true,
+  aiInlineCompletion: { ...DEFAULT_INLINE },
 };
 
 export const app = { zoom: 1, persist: () => {} };
@@ -70,7 +82,9 @@ export async function loadSettings() {
   const project = path ? await invoke('read_file', { path }).then((f) => readSettings(f.text, 'PROJECT SETTINGS', { project: true }), () => ({})) : {};
   // Las secciones de servidor de un proyecto anterior no deben quedarse.
   for (const key of Object.keys(docs.settings)) if (!(key in DEFAULT_SETTINGS) && key !== 'theme') delete docs.settings[key];
-  docs.applySettings({ ...DEFAULT_SETTINGS, ...user, ...project });
+  const formatOnSaveByLanguage = { ...user.formatOnSaveByLanguage, ...project.formatOnSaveByLanguage };
+  const externalTools = mergeExternalTools(user['editor.externalTools'], project['editor.externalTools']);
+  docs.applySettings({ ...DEFAULT_SETTINGS, ...user, ...project, formatOnSaveByLanguage, 'editor.externalTools': externalTools });
 }
 
 async function openConfig(name, fallback) {
@@ -92,6 +106,22 @@ async function openProjectFile(name, fallback) {
 }
 
 const openProjectSettings = () => openProjectFile('settings.json', settingsJson());
+
+/** Se guarda en el settings.json del usuario: si no, la siguiente recarga de ajustes lo desharía. */
+async function toggleInlayHints() {
+  const key = 'editor.inlayHints.enabled';
+  const enabled = docs.settings[key] === false;
+  const raw = await invoke('read_config', { name: 'settings.json' });
+  let user = {};
+  try {
+    if (raw) user = JSON.parse(raw);
+  } catch {
+    return toast('INVALID JSON IN SETTINGS');
+  }
+  await invoke('write_config', { name: 'settings.json', text: JSON.stringify({ ...user, [key]: enabled }, null, 2) + '\n' });
+  docs.applySettings({ [key]: enabled });
+  toast(`INLAY HINTS ${enabled ? 'ON' : 'OFF'}`);
+}
 
 /* ---------- Tareas ---------- */
 const TASKS_TEMPLATE = JSON.stringify({ tasks: [{ label: 'Build', command: 'cargo build' }] }, null, 2) + '\n';
@@ -158,6 +188,9 @@ Ollama works the same way on 127.0.0.1:11434.
 Models with tool support can read, search and propose changes.
 `,
   releaseNotes: `# Release notes
+
+## 0.7.0
+- MCP servers over stdio for the agent, with their own folder trust and confirmations (Settings, MCP Servers).
 
 ## 0.6.0
 - Portable folder: settings and session travel next to the program.
@@ -472,14 +505,22 @@ add('view.diagnostics', 'View', 'Diagnostics', () => openRail('diagnostics'), { 
 add('view.terminal', 'View', 'Terminal Panel', () => openBottomTab('terminal'), { keys: ['Ctrl-Ñ'] });
 add('view.debugger', 'View', 'Debugger Panel', () => openBottomTab('debugger'), { keys: ['Ctrl-Shift-D'] });
 add('view.newTerminal', 'View', 'New Terminal', () => newTerminal(), { keys: ['Ctrl-Shift-T'] });
+add('view.splitTerminal', 'View', 'Split Terminal', () => splitTerminal(), { keys: ['Ctrl-%'] });
+add('view.closeTerminalPane', 'View', 'Close Terminal Pane', () => closeActivePane());
+add('view.focusTerminalPane', 'View', 'Focus Next Terminal Pane', () => focusNextPane());
+add('view.defaultTerminal', 'View', 'Set Default Terminal Profile...', () => pickDefaultProfile());
 add('view.newBranch', 'View', 'New Git Branch...', newBranch);
 add('git.blame', 'Git', 'Blame Current File', () => showBlame());
 add('git.stash', 'Git', 'Stash Changes', () => stashChanges());
 add('git.stashPop', 'Git', 'Apply Latest Stash', () => applyStash());
 add('view.mdPreview', 'View', 'Toggle Markdown Preview', () => togglePreview());
+add('view.htmlPreview', 'View', 'Preview HTML', () => toggleHtmlPreview());
 add('view.chatHistory', 'View', 'Agent Chat History...', () => openChatHistory());
+add('view.restorePoints', 'View', 'Agent Restore Points...', () => openRestorePoints().catch(showError));
 add('view.toggleIgnored', 'View', 'Toggle Ignored Files in Tree', () => toggleIgnored());
 add('view.wordWrap', 'View', 'Toggle Word Wrap', () => docs.applySettings({ wordWrap: !docs.settings.wordWrap }), { keys: ['Alt-Z'] });
+
+add('view.inlayHints', 'View', 'Toggle Inlay Hints', toggleInlayHints);
 
 add('go.back', 'Go', 'Back', () => docs.navigate(-1), { keys: ['Alt-ArrowLeft'] });
 add('go.forward', 'Go', 'Forward', () => docs.navigate(1), { keys: ['Alt-ArrowRight'] });
@@ -489,48 +530,16 @@ add('go.symbol', 'Go', 'Go to Symbol in Editor...', goToSymbol, { keys: ['Ctrl-S
 add('go.workspaceSymbol', 'Go', 'Go to Symbol in Workspace...', goToWorkspaceSymbol, { keys: ['Ctrl-T'] });
 add('go.line', 'Go', 'Go to Line/Column...', goToLine, { keys: ['Ctrl-G'] });
 add('go.definition', 'Go', 'Go to Definition', goToDefinition, { keys: ['F12'] });
+add('go.peek', 'Go', 'Peek Definition', peekDefinition, { keys: ['Alt-F12'] });
 add('go.declaration', 'Go', 'Go to Declaration', goToDeclaration);
 add('go.typeDefinition', 'Go', 'Go to Type Definition', goToTypeDefinition);
 add('go.references', 'Go', 'Find All References', findReferences, { keys: ['Shift-F12'] });
-async function fetchAiCompletion(view, pos) {
-  const text = view.state.doc.toString();
-  const before = text.slice(Math.max(0, pos - 1500), pos);
-  const after = text.slice(pos, Math.min(text.length, pos + 500));
-  const modelEl = document.getElementById('model-label');
-  const model = modelEl?.dataset?.model || modelEl?.textContent?.trim();
-  if (!model || /no model|select/i.test(model)) return null;
-  const provider = modelEl?.dataset?.provider || 'lmstudio';
-  const body = {
-    model,
-    stream: false,
-    temperature: 0.2,
-    max_tokens: 256,
-    messages: [
-      { role: 'system', content: 'Return ONLY the code completion to insert at <CURSOR>. No markdown fences, no explanation.' },
-      { role: 'user', content: `${before}<CURSOR>${after}` },
-    ],
-  };
-  const res = await invoke('ai_chat', { provider, body: JSON.stringify(body) });
-  const parsed = typeof res === 'string' ? JSON.parse(res) : res;
-  return parsed?.choices?.[0]?.message?.content || parsed?.content?.[0]?.text || '';
-}
-
-providers.aiInline = fetchAiCompletion;
-
-add('edit.format', 'Edit', 'Format Document', () => lsp.formatDocument().catch(showError), { keys: ['Shift-Alt-F'] });
-add('edit.aiComplete', 'Edit', 'Complete with AI', async () => {
-  const view = docs.activeView?.();
-  if (!view) return;
-  const pos = view.state.selection.main.head;
-  ui.toast('COMPLETING WITH AI...');
-  try {
-    const completion = await fetchAiCompletion(view, pos);
-    if (!completion) { ui.toast('SELECT A MODEL FIRST'); return; }
-    view.dispatch({ changes: { from: pos, to: pos, insert: completion } });
-  } catch (err) {
-    ui.showError(err);
-  }
-}, { keys: ['Alt-\\'] });
+add('edit.format', 'Edit', 'Format Document', () => lsp.formatDocument().catch(showError), { keys: ['Alt-Shift-F'] });
+add('edit.aiComplete', 'Edit', 'Complete with AI', () => {
+  const view = docs.activeView();
+  if (view) triggerInline(view);
+  // En teclado español, Alt más la tecla de la barra invertida llega como Alt-º.
+}, { keys: ['Alt-\\', 'Alt-º'] });
 add('edit.rename', 'Edit', 'Rename Symbol', () => lsp.renameSymbol().catch(showError), { keys: ['F2'] });
 add('edit.codeAction', 'Edit', 'Quick Fix / Code Action...', () => lsp.codeAction().catch(showError), { keys: ['Ctrl-.'] });
 add('go.incoming', 'Go', 'Show Incoming Calls', () => showCalls('incoming'));
@@ -544,6 +553,7 @@ add('go.prevEditor', 'Go', 'Previous Editor', () => docs.cycle(-1), { keys: ['Ct
 add('run.task', 'Run', 'Spawn Task', spawnTask, { keys: ['Alt-Shift-T'] });
 const debugCommand = (action) => () => action()?.catch?.(reportDebugError);
 add('run.start', 'Run', 'Start Debugger', debugCommand(startDebugging), { keys: ['F5'] });
+add('run.linterStatus', 'Run', 'Linter and Formatter Status', () => showLinterStatus());
 add('run.tasksJson', 'Run', 'Edit tasks.json...', () => openProjectFile('tasks.json', TASKS_TEMPLATE));
 add('run.debugJson', 'Run', 'Edit debug.json...', () => openProjectFile('debug.json', DEBUG_TEMPLATE));
 add('run.continue', 'Run', 'Continue', debugCommand(continueRun));
@@ -638,8 +648,8 @@ const MENUS = {
   file: 'file.new file.newWindow - file.open file.openFolder file.recent - file.addFolder - file.save file.saveAs file.saveAll - file.pin file.close file.closeOthers file.closeAll file.closeProject file.closeWindow',
   edit: 'edit.undo edit.redo - edit.cut edit.copy edit.copyTrim edit.paste - edit.find edit.findInProject - edit.comment edit.format edit.rename edit.codeAction',
   selection: 'selection.all selection.expand selection.shrink selection.nextSibling selection.prevSibling - selection.cursorAbove selection.cursorBelow selection.nextMatch selection.prevMatch selection.allMatches - selection.lineUp selection.lineDown selection.duplicate',
-  view: 'view.zoomIn view.zoomOut view.zoomReset - view.toggleLeft view.toggleRight view.toggleBottom view.toggleSplit view.mdPreview view.wordWrap view.toggleIgnored - view.chatHistory - view.explorer view.outline view.git view.diagnostics - view.terminal view.newTerminal view.debugger',
-  go: 'go.back go.forward - go.palette - go.file go.symbol go.workspaceSymbol go.line - go.definition go.declaration go.typeDefinition go.references go.incoming go.outgoing - go.nextProblem go.prevProblem',
+  view: 'view.zoomIn view.zoomOut view.zoomReset - view.toggleLeft view.toggleRight view.toggleBottom view.toggleSplit view.mdPreview view.htmlPreview view.wordWrap view.inlayHints view.toggleIgnored - view.chatHistory - view.explorer view.outline view.git view.diagnostics - view.terminal view.newTerminal view.splitTerminal view.debugger',
+  go: 'go.back go.forward - go.palette - go.file go.symbol go.workspaceSymbol go.line - go.definition go.peek go.declaration go.typeDefinition go.references go.incoming go.outgoing - go.nextProblem go.prevProblem',
   run: 'run.task run.start - run.tasksJson run.debugJson - run.continue run.pause run.stepOver run.stepInto run.stepOut run.restart run.stop - run.breakpoint run.editBreakpoint run.clearBreakpoints',
   window: 'window.minimize window.zoom window.fullScreen - window.next window.prev',
   help: 'help.docs help.lmStudio help.shortcuts - help.releaseNotes',

@@ -319,6 +319,54 @@ pub async fn git_diff(
     run_on_paths(&dir, &command, &paths)
 }
 
+#[derive(Serialize)]
+pub struct Versions {
+    before: String,
+    after: String,
+}
+
+const MAX_SIDE: usize = 2 * 1024 * 1024;
+
+fn as_text(bytes: Vec<u8>) -> Result<String> {
+    if bytes.len() > MAX_SIDE || bytes.iter().take(8192).any(|byte| *byte == 0) {
+        return Err("BINARY".into());
+    }
+    Ok(String::from_utf8_lossy(&bytes).replace("\r\n", "\n"))
+}
+
+/// Los dos lados de un cambio para verlo en paralelo: HEAD → índice, o índice → disco.
+#[tauri::command]
+pub async fn git_file_versions(
+    access: State<'_, Access>,
+    root: String,
+    path: String,
+    orig: Option<String>,
+    staged: bool,
+) -> Result<Versions> {
+    let dir = repo(&access, &root)?;
+    let top = PathBuf::from(run(&dir, &["rev-parse", "--show-toplevel"], None)?.trim());
+    // `cat-file` da el contenido tal cual, sin filtros ni conversores del repositorio.
+    let blob = |spec: String| -> Result<String> {
+        let (ok, bytes, _) = run_raw(&dir, &["cat-file", "blob", &spec], None)?;
+        as_text(if ok { bytes } else { Vec::new() })
+    };
+    if staged {
+        return Ok(Versions {
+            before: blob(format!("HEAD:{}", orig.as_deref().unwrap_or(&path)))?,
+            after: blob(format!(":{path}"))?,
+        });
+    }
+    let file = top.join(&path);
+    let after = match dunce::canonicalize(&file) {
+        Ok(real) if real.starts_with(dunce::canonicalize(&top).map_err(text_error)?) => {
+            as_text(std::fs::read(real).map_err(text_error)?)?
+        }
+        Ok(_) => return Err("El archivo apunta fuera del repositorio".into()),
+        Err(_) => String::new(),
+    };
+    Ok(Versions { before: blob(format!(":{path}"))?, after })
+}
+
 #[tauri::command]
 pub async fn git_commit(access: State<'_, Access>, root: String, message: String) -> Result<String> {
     if message.trim().is_empty() {

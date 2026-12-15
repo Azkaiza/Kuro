@@ -259,3 +259,22 @@ export function lineDiff(before, after) {
   for (const text of a.slice(endA)) lines.push({ type: ' ', text });
   return { lines, added: lines.filter((l) => l.type === '+').length, removed: lines.filter((l) => l.type === '-').length };
 }
+
+/**
+ * Recorta a `max` caracteres por líneas enteras. Con `tail` se conservan las últimas (terminal);
+ * sin él, las primeras (diagnósticos).
+ */
+export function fitLines(lines, max, { tail = false } = {}) {
+  const source = tail ? [...lines].reverse() : lines;
+  const kept = [];
+  let size = 0;
+  for (const line of source) {
+    if (size + line.length + 1 > max) break;
+    size += line.length + 1;
+    kept.push(line);
+  }
+  if (tail) kept.reverse();
+  const omitted = lines.length - kept.length;
+  if (omitted) kept[tail ? 'unshift' : 'push'](`[${omitted} more lines omitted]`);
+  return kept.join('\n');
+}

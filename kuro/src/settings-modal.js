@@ -4,6 +4,12 @@ import { invoke } from '@tauri-apps/api/core';
 import { ASCII_DEFAULTS, applyAppearance, clearCustomAscii, clearWallpaperFile, loadCustomAscii, saveCustomAscii, saveWallpaperFile } from './backdrop.js';
 import { setMusicOrbEnabled } from './music-orb.js';
 import * as docs from './documents.js';
+import { mergeExternalTools } from './linters-helpers.js';
+import { installRow } from './linters.js';
+import { detectTemplate, FIM_PROVIDERS, supportsFim, TEMPLATES } from './fim-helpers.js';
+import { inlineConfig, saveInline } from './inline-ai.js';
+import { mcpOutputLimit } from './mcp-helpers.js';
+import { renderMcpTab } from './mcp-view.js';
 import * as ui from './ui.js';
 
 const { $, el, showError } = ui;
@@ -19,12 +25,14 @@ export const DEFAULT_AGENT_CONFIG = {
   defaultSkills: [],
   defaultPermissions: 'review',
   allowRunCommand: true,
+  reviewPlan: false,
   commandAllowlist: ['cargo check', 'cargo test', 'npm run build', 'git status', 'git diff'],
   showTelemetry: true,
   autoAttachActiveFile: true,
   autoSave: 'off',
   autoSaveDelay: 1.5,
   showMusicOrb: true,
+  mcpMaxOutputChars: 4000,
   contrast: 'default',
   uiFont: 'Inter',
   uiFontSize: 13,
@@ -77,7 +85,7 @@ export async function loadAgentConfig() {
     projectJson = parseJsonSafe(raw);
   }
   // Un repositorio ajeno no puede relajar los permisos del agente.
-  for (const key of ['defaultPermissions', 'allowRunCommand', 'commandAllowlist']) delete projectJson[key];
+  for (const key of ['defaultPermissions', 'allowRunCommand', 'commandAllowlist', 'reviewPlan', 'mcpMaxOutputChars']) delete projectJson[key];
   const merged = { ...userJson, ...projectJson };
   return {
     ...DEFAULT_AGENT_CONFIG,
@@ -91,12 +99,14 @@ export async function loadAgentConfig() {
     defaultSkills: Array.isArray(merged.defaultSkills) ? merged.defaultSkills.map(String) : [],
     defaultPermissions: ['review', 'auto', 'turbo'].includes(merged.defaultPermissions) ? merged.defaultPermissions : DEFAULT_AGENT_CONFIG.defaultPermissions,
     allowRunCommand: typeof merged.allowRunCommand === 'boolean' ? merged.allowRunCommand : true,
+    reviewPlan: merged.reviewPlan === true,
     commandAllowlist: Array.isArray(merged.commandAllowlist) ? merged.commandAllowlist.map(String) : [...DEFAULT_AGENT_CONFIG.commandAllowlist],
     showTelemetry: typeof merged.showTelemetry === 'boolean' ? merged.showTelemetry : true,
     autoAttachActiveFile: typeof merged.autoAttachActiveFile === 'boolean' ? merged.autoAttachActiveFile : true,
     autoSave: ['off', 'afterDelay', 'onFocusChange'].includes(merged.autoSave) ? merged.autoSave : 'off',
     autoSaveDelay: typeof merged.autoSaveDelay === 'number' ? Math.max(0.5, Math.min(30, merged.autoSaveDelay)) : 1.5,
     showMusicOrb: typeof merged.showMusicOrb === 'boolean' ? merged.showMusicOrb : true,
+    mcpMaxOutputChars: mcpOutputLimit(merged.mcpMaxOutputChars),
     contrast: merged.contrast === 'strong' ? 'strong' : 'default',
     uiFont: typeof merged.uiFont === 'string' && merged.uiFont.trim() ? merged.uiFont : 'Inter',
     uiFontSize: typeof merged.uiFontSize === 'number' ? Math.min(16, Math.max(12, merged.uiFontSize)) : 13,
@@ -214,6 +224,103 @@ function pillGroup(options, current, onPick) {
     group.append(btn);
   }
   return group;
+}
+
+/* ---------- Autocompletado en línea (FIM), con modelo propio ---------- */
+const FIM_PROVIDER_NAMES = { lmstudio: 'LM Studio', ollama: 'Ollama', openai: 'OpenAI', custom: 'Custom' };
+
+function inlineCompletionSection() {
+  const cfg = inlineConfig();
+  const wrap = el('div', 'space-y-2 pt-3 border-t border-hairline-subtle');
+  const save = (patch) =>
+    saveInline(patch)
+      .then(flashSaved)
+      .catch(showError);
+  const field = 'w-56 bg-surface-paper border border-hairline rounded-lg px-3 py-1.5 font-code text-code-sm text-on-surface focus:outline-none focus:border-primary';
+
+  const model = el('select', field);
+  async function loadModels() {
+    const { provider, model: current } = inlineConfig();
+    model.replaceChildren(el('option', '', 'Loading...'));
+    const list = await invoke('ai_models', { provider }).catch(() => null);
+    const names = list ?? [];
+    // El elegido se conserva aunque el servidor esté apagado.
+    const all = current && !names.includes(current) ? [current, ...names] : names;
+    const option = (value, label) => Object.assign(el('option', '', label), { value, selected: value === current });
+    model.replaceChildren(option('', list ? 'None' : 'Server not reachable'), ...all.map((name) => option(name, name)));
+    hint();
+  }
+
+  const template = el('select', field);
+  template.append(...['auto', ...Object.keys(TEMPLATES), 'custom'].map((name) => Object.assign(el('option', '', name), { value: name, selected: name === cfg.template })));
+  const detected = el('p', 'font-body text-[11px] text-slate-ink');
+  const warning = el('p', 'font-body text-[11px] text-vermilion');
+  const custom = el('input', `${field} w-full`);
+  custom.type = 'text';
+  custom.value = cfg.customTemplate;
+  custom.placeholder = '<|fim_prefix|>{prefix}<|fim_suffix|>{suffix}<|fim_middle|>';
+  function hint() {
+    const now = inlineConfig();
+    custom.hidden = template.value !== 'custom';
+    warning.textContent =
+      now.model && template.value !== 'custom' && !supportsFim(now.model)
+        ? 'This model is not from a family known to support FIM; expect poor suggestions. Try Qwen Coder, DeepSeek Coder, StarCoder2, Codestral or Mellum.'
+        : '';
+    const valid = custom.value.includes('{prefix}') && custom.value.includes('{suffix}');
+    detected.textContent =
+      now.provider !== 'lmstudio'
+        ? 'This provider receives prefix and suffix separately; no markers are needed.'
+        : template.value === 'auto'
+          ? `Auto-detected markers: ${now.model ? detectTemplate(now.model) : 'pick a model first'}.`
+          : template.value === 'custom' && !valid
+            ? 'The template needs both {prefix} and {suffix}; auto-detection is used until then.'
+            : '';
+  }
+
+  model.addEventListener('change', () => save({ model: model.value }).then(hint));
+  template.addEventListener('change', () => save({ template: template.value }).then(hint));
+  custom.addEventListener('change', () => save({ customTemplate: custom.value }).then(hint));
+
+  const tokens = el('input', 'w-24 bg-surface-paper border border-hairline rounded-lg px-2 py-1 font-telemetry text-telemetry text-on-surface text-right focus:outline-none focus:border-primary');
+  tokens.type = 'number';
+  Object.assign(tokens, { min: 8, max: 256, step: 8, value: cfg.maxTokens });
+  tokens.addEventListener('change', () => {
+    tokens.value = Math.min(256, Math.max(8, Math.round(Number(tokens.value)) || 64));
+    save({ maxTokens: Number(tokens.value) });
+  });
+
+  wrap.append(
+    el('h4', 'font-title text-title-sm text-on-surface', 'Inline Completion (FIM)'),
+    fieldRow('Suggest while typing', 'Alt+\\ asks for one even when this is off.', toggleSwitch(cfg.enabled, (on) => save({ enabled: on }))),
+    fieldRow(
+      'Provider',
+      'LM Studio and Ollama run on this computer.',
+      pillGroup(
+        FIM_PROVIDERS.map((value) => ({ value, label: FIM_PROVIDER_NAMES[value] })),
+        cfg.provider,
+        (provider) => save({ provider, model: '' }).then(loadModels),
+      ),
+    ),
+    fieldRow('Completion model', 'Separate from the agent model. It needs FIM support.', model),
+    fieldRow('FIM markers', 'For LM Studio.', template),
+    custom,
+    detected,
+    warning,
+    fieldRow('Max tokens', 'Short answers keep it responsive.', tokens),
+    fieldRow(
+      'Pause while the agent works',
+      'So two local models do not compete for GPU memory.',
+      toggleSwitch(cfg.pauseWithAgent, (on) => save({ pauseWithAgent: on })),
+    ),
+    fieldRow(
+      'Allow cloud completion',
+      'Sends code around the cursor to OpenAI or your custom API. Also needs External & Cloud APIs.',
+      toggleSwitch(cfg.allowCloud, (on) => save({ allowCloud: on })),
+    ),
+  );
+  hint();
+  loadModels();
+  return wrap;
 }
 
 /* ---------- 1. Models & Engine ---------- */
@@ -342,6 +449,8 @@ async function renderModelsTab(container) {
       ),
     ),
   );
+
+  container.append(inlineCompletionSection());
 
   // External & Cloud APIs (Google AI Studio, OpenAI, Anthropic, Custom / Antigravity)
   const aiSettings = await invoke('ai_settings').catch(() => ({ cloud: false, google_key: false, openai_key: false, anthropic_key: false, custom_key: false }));
@@ -877,6 +986,13 @@ function renderPermissionsTab(container) {
 
   container.append(
     fieldRow(
+      'Review Plan First',
+      'In Auto and Turbo too, approve the plan before the agent edits. Request Review always asks.',
+      toggleSwitch(cfg.reviewPlan, (on) => updateField({ reviewPlan: on })),
+    ),
+  );
+  container.append(
+    fieldRow(
       'Enable run_command Tool',
       'Allow the agent to run PowerShell commands in the project directory.',
       toggleSwitch(cfg.allowRunCommand, (on) => updateField({ allowRunCommand: on })),
@@ -1350,7 +1466,7 @@ function renderInterfaceTab(container) {
   renderBgDetails();
   container.append(bgCard.wrap);
 
-  container.append(editorCard());
+  container.append(editorCard(), externalToolsCard());
 
   // 4. Workspace toggles
   const wsCard = groupCard('Workspace');
@@ -1398,6 +1514,44 @@ async function updateEditor(patch) {
   await persistPatch(patch);
 }
 
+/** Estado de ESLint, Prettier y Ruff, con interruptor y comando de instalación. */
+function externalToolsCard() {
+  const card = groupCard('External Linters & Formatters');
+  const current = () => mergeExternalTools(docs.settings['editor.externalTools']);
+  const set = (key, value) => updateEditor({ 'editor.externalTools': { ...current(), [key]: value } }).catch(showError);
+  const root = docs.workspace.roots[0]?.path;
+  const LABELS = { eslint: 'ESLint', prettier: 'Prettier', ruff: 'Ruff' };
+  const STATUS = { ready: 'Active', 'not-found': 'Not Found', untrusted: 'Untrusted' };
+  const rows = Object.entries(LABELS).map(([name, label]) => {
+    const on = current()[name];
+    const status = el('span', 'font-telemetry text-telemetry text-slate-ink', root ? '…' : 'Open a folder');
+    const control = el('div', 'flex items-center gap-3 shrink-0');
+    let found = null;
+    const paint = () => {
+      if (found) status.textContent = current()[name] ? STATUS[found.status] : 'Off';
+    };
+    control.append(status, toggleSwitch(on, (value) => {
+      set(name, value);
+      paint();
+    }));
+    const row = cardRow(label, control);
+    card.box.append(row);
+    return { name, row, status, show: (tool) => {
+      found = tool;
+      paint();
+      if (tool.path) status.title = tool.path;
+      if (tool.status === 'not-found') row.firstChild.append(...tool.install.map(installRow));
+    } };
+  });
+  card.box.append(cardRow('Lint While Typing', toggleSwitch(current().lintOnType, (value) => set('lintOnType', value)), 'Off: lint when a file is opened and saved.'));
+  if (root) {
+    invoke('linter_detect_all', { root }).then((tools) => {
+      for (const row of rows) row.show(tools.find((tool) => tool.name === row.name));
+    }, showError);
+  }
+  return card.wrap;
+}
+
 function editorCard() {
   const current = docs.settings;
   const card = groupCard('Editor & Terminal');
@@ -1420,7 +1574,7 @@ function editorCard() {
       { label: 'cmd', value: 'cmd' },
     ],
     current.terminalShell ?? 'auto',
-    (value) => updateEditor({ terminalShell: value }).catch(showError),
+    (value) => updateEditor({ terminalShell: value, 'terminal.defaultProfile': '' }).catch(showError),
   );
   card.box.append(
     cardRow('Font Size', number('fontSize', 8, 32)),
@@ -1428,9 +1582,13 @@ function editorCard() {
     cardRow('Tab Size', number('tabSize', 1, 8), 'A project .editorconfig takes precedence.'),
     cardRow('Ruler Column', number('ruler', 0, 200), '0 hides it.'),
     cardRow('Word Wrap', toggle('wordWrap')),
+    cardRow('Indent Guides', toggle('editor.indentGuides', true)),
+    cardRow('Bracket Colors', toggle('editor.bracketColors', true)),
+    cardRow('Sticky Scroll', toggle('editor.stickyScroll', true), 'Keeps the enclosing function or class on top.'),
+    cardRow('Inlay Hints', toggle('editor.inlayHints.enabled', true), 'Types and parameter names from the language server.'),
     cardRow('Trim Trailing Whitespace', toggle('trimTrailingWhitespace'), 'On save.'),
     cardRow('Insert Final Newline', toggle('insertFinalNewline'), 'On save.'),
-    cardRow('Terminal Shell', shell, 'For new terminals. Tasks always use PowerShell.'),
+    cardRow('Terminal Shell', shell, 'For new terminals. Other shells: ▾ next to + in the terminal bar. Tasks always use PowerShell.'),
     cardRow('Load PowerShell Profile', toggle('terminalProfile', true)),
     cardRow('Terminal Scrollback', number('terminalScrollback', 1000, 200000, 1000), 'Lines kept.'),
   );
@@ -1506,6 +1664,15 @@ async function renderTab(tab) {
   else if (tab === 'skills') await renderSkillsTab(content);
   else if (tab === 'rules') await renderRulesTab(content);
   else if (tab === 'permissions') renderPermissionsTab(content);
+  else if (tab === 'mcp') {
+    renderMcpTab(content, {
+      sectionHeader,
+      fieldRow,
+      toggleSwitch,
+      limit: hooks.getConfig().mcpMaxOutputChars,
+      onLimit: (mcpMaxOutputChars) => updateField({ mcpMaxOutputChars }).catch(showError),
+    });
+  }
   else if (tab === 'interface') renderInterfaceTab(content);
 }
 

@@ -17,9 +17,15 @@ import {
   workspace,
 } from './documents.js';
 import { gitMarks } from './git.js';
+import { documentSymbols } from './lsp.js';
 import { $, askText, confirmAction, el, openContextMenu, openRail, showError, toast } from './ui.js';
 
 const expanded = new Set();
+export const expandedDirs = () => [...expanded];
+let treeRendered = () => {};
+export const onTreeRendered = (listener) => {
+  treeRendered = listener;
+};
 let hideIgnored = localStorage.getItem('kuro.hideIgnored') === 'true';
 let focusedPath = null;
 
@@ -94,6 +100,7 @@ export async function renderTree() {
   const current = rows.find((r) => r.dataset.path === focusedPath) ?? rows.find((r) => r.classList.contains('is-active')) ?? rows[0];
   if (current) current.tabIndex = 0;
   if (hadFocus) current?.focus();
+  treeRendered();
 }
 
 const treeRows = () => [...$('file-tree').querySelectorAll('.tree-row')];
@@ -427,11 +434,25 @@ function breadcrumbAt(state) {
   return trail.slice(-3).join(' › ');
 }
 
-export function renderOutline() {
+let outlineVersion = 0;
+
+/** Símbolos del servidor con su jerarquía; sin servidor, los del árbol sintáctico. */
+export async function renderOutline() {
   if ($('rail-panel-outline').classList.contains('hidden')) return;
+  const version = ++outlineVersion;
   const doc = activeDoc();
+  const fromServer = doc ? await documentSymbols(doc) : null;
+  if (version !== outlineVersion || doc !== activeDoc()) return;
   $('outline-title').textContent = doc ? `SYMBOLS · ${doc.name.toUpperCase()}` : 'SYMBOLS';
-  const found = symbols();
+  const found = [];
+  const walk = (nodes, depth) => {
+    for (const symbol of nodes) {
+      if (found.length >= MAX_SYMBOLS) return;
+      found.push({ ...symbol, depth });
+      walk(symbol.children ?? [], depth + 1);
+    }
+  };
+  walk(fromServer?.length ? fromServer : symbols(), 0);
   const list = $('outline-list');
   if (!found.length) {
     list.replaceChildren(el('p', 'empty-state', doc ? 'No symbols found for this file.' : 'Open a file to see its symbols.'));
@@ -441,8 +462,9 @@ export function renderOutline() {
     ...found.map((symbol) => {
       const item = el('button', 'flex justify-between gap-2 text-slate-ink hover:text-on-surface text-left');
       item.type = 'button';
+      item.style.paddingLeft = `${symbol.depth * 12}px`;
       item.append(el('span', 'truncate', `${symbol.kind} ${symbol.name}`), el('span', 'text-slate-ink shrink-0', `L${symbol.line}`));
-      item.addEventListener('click', () => goToLine(symbol.line));
+      item.addEventListener('click', () => goToLine(symbol.line, symbol.column ?? 0));
       return item;
     }),
   );

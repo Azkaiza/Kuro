@@ -2,7 +2,6 @@
 
 import { redo, undo } from '@codemirror/commands';
 import { LanguageDescription } from '@codemirror/language';
-import { languages } from '@codemirror/language-data';
 import { Annotation, EditorState, Prec, Text } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
 import { invoke } from '@tauri-apps/api/core';
@@ -14,8 +13,12 @@ import {
   conditionEffect,
   extensions,
   indentExtensions,
+  providers,
   toggleBreakpointEffect,
 } from './editor-setup.js';
+import { visualExtensions } from './editor-visuals.js';
+import { kuroLanguages } from './completions/index.js';
+import { parseUserSnippets } from './completions/user-snippets.js';
 import { isSensitive } from './agent-protocol.js';
 import { hygieneChanges, parseEditorConfig, resolveEditorConfig } from './editorconfig.js';
 import { $, confirmAction, dialog, el, isPanelOpen, openContextMenu, setPanel, showError, toast, updateIndicators } from './ui.js';
@@ -88,8 +91,10 @@ export function dispatchToDoc(id, spec) {
   const doc = docs.get(id);
   if (!doc) return;
   const target = targetFor(doc);
-  target.dispatch(target.state.update(spec(target.state)));
-  if (splitId === id) secondary.dispatch(spec(secondary.state));
+  const tr = target.state.update(spec(target.state));
+  target.dispatch(tr);
+  // Los cambios de texto ya llegan a la otra vista por `forward`; repetirlos los duplicaría.
+  if (splitId === id && !tr.docChanged) secondary.dispatch(spec(secondary.state));
 }
 
 /* ---------- Sincronización entre las dos vistas ---------- */
@@ -218,7 +223,7 @@ export function openToSide(id) {
 
 /* ---------- Lenguaje ---------- */
 async function loadLanguage(doc) {
-  const description = LanguageDescription.matchFilename(languages, doc.name);
+  const description = LanguageDescription.matchFilename(kuroLanguages, doc.name);
   doc.languageName = description?.name ?? 'Plain Text';
   updateStatus();
   if (!description) return;
@@ -230,6 +235,23 @@ async function loadLanguage(doc) {
   if (splitId === doc.id) secondary.dispatch({ effects });
   emit('language');
 }
+
+/* ---------- Snippets del proyecto (.kuro/snippets.json) ---------- */
+const snippetCache = new Map(); // raíz → { at, value }
+
+providers.userSnippets = async (state) => {
+  const doc = docs.get(state.facet(providers.docId));
+  if (!doc?.path || doc.config) return null;
+  const root = workspace.roots.find((r) => doc.path.toLowerCase().startsWith(r.path.toLowerCase() + '\\'))?.path;
+  if (!root) return null;
+  let cached = snippetCache.get(root);
+  if (!cached || Date.now() - cached.at > 3000) {
+    const value = invoke('read_file', { path: `${root}\\.kuro\\snippets.json` }).then((file) => parseUserSnippets(file.text), () => null);
+    cached = { at: Date.now(), value };
+    snippetCache.set(root, cached);
+  }
+  return cached.value;
+};
 
 /* ---------- Estilo por archivo (.editorconfig) ---------- */
 const indentOf = (doc) => ({ size: doc.style?.indentSize ?? settings.tabSize, tabs: doc.style?.indentStyle === 'tab' });
@@ -291,6 +313,7 @@ function addDoc(fields, text) {
     config: null,
     crlf: true,
     bom: false,
+    encoding: 'utf-8',
     mtime: null,
     readOnly: false,
     language: [],
@@ -312,7 +335,7 @@ function addDoc(fields, text) {
 export function addTab(path, data) {
   return (
     allDocs().find((d) => d.path?.toLowerCase() === path.toLowerCase()) ??
-    addDoc({ id: path, path, name: baseName(path), crlf: data.crlf, bom: data.bom, mtime: data.mtime, readOnly: data.readonly }, data.text)
+    addDoc({ id: path, path, name: baseName(path), crlf: data.crlf, bom: data.bom, encoding: data.encoding, mtime: data.mtime, readOnly: data.readonly }, data.text)
   );
 }
 
@@ -356,8 +379,9 @@ export async function openPath(path, { line, column = 0, side = false, focus = t
     // Otra llamada pudo abrirlo mientras se leía.
     doc =
       allDocs().find((d) => d.path === path) ??
-      addDoc({ id: path, path, name: baseName(path), crlf: data.crlf, bom: data.bom, mtime: data.mtime, readOnly: data.readonly }, data.text);
-    if (data.mixed) toast(`MIXED LINE ENDINGS · SAVING ${doc.name.toUpperCase()} WILL USE CRLF`);
+      addDoc({ id: path, path, name: baseName(path), crlf: data.crlf, bom: data.bom, encoding: data.encoding, mtime: data.mtime, readOnly: data.readonly }, data.text);
+    if (data.lossy) toast(`READ ONLY · ${doc.name.toUpperCase()} CANNOT BE SAVED WITHOUT CHANGING ITS BYTES`);
+    else if (data.mixed) toast(`MIXED LINE ENDINGS · SAVING ${doc.name.toUpperCase()} WILL USE CRLF`);
   }
   // Al cambiar de archivo la salida ya queda anotada al mostrar el otro.
   const switching = doc.id !== currentId;
@@ -423,6 +447,12 @@ export async function navigate(step) {
 }
 
 /* ---------- Guardar ---------- */
+let formatter = null;
+/** Lo pone lsp.js; decide él si ese lenguaje se formatea al guardar. */
+export const setFormatter = (format) => {
+  formatter = format;
+};
+
 function markSaved(doc, text) {
   doc.saved = text;
   emit('content');
@@ -434,6 +464,8 @@ export async function save(id = activeDoc()?.id, { silent = false } = {}) {
   if (silent && (!doc.mtime || doc.saved?.toString() === '\u0000deleted')) return false;
   if (!doc.config && doc.path) {
     await doc.styleLoaded;
+    // El autoguardado no formatea: movería el texto mientras se escribe.
+    if (!silent) await formatter?.(doc)?.catch(console.error);
     applyHygiene(doc, silent);
   }
   const snapshot = doc.state.doc;
@@ -447,7 +479,7 @@ export async function save(id = activeDoc()?.id, { silent = false } = {}) {
   }
   if (!doc.path) return silent ? false : saveAs(id);
   if (doc.ensureDir) await invoke('create_entry', { path: doc.ensureDir, isDir: true }).catch(() => {});
-  const request = { path: doc.path, text, crlf: doc.crlf, bom: doc.bom };
+  const request = { path: doc.path, text, crlf: doc.crlf, bom: doc.bom, encoding: doc.encoding };
   try {
     doc.mtime = await invoke('write_file', { ...request, expectedMtime: doc.mtime });
   } catch (error) {
@@ -478,7 +510,7 @@ export async function saveAs(id = activeDoc()?.id) {
   const path = await invoke('pick_save_path', { suggested });
   if (!path) return false;
   const snapshot = doc.state.doc;
-  doc.mtime = await invoke('write_file', { path, text: snapshot.toString(), crlf: doc.crlf, bom: doc.bom, expectedMtime: null });
+  doc.mtime = await invoke('write_file', { path, text: snapshot.toString(), crlf: doc.crlf, bom: doc.bom, encoding: doc.encoding, expectedMtime: null });
   Object.assign(doc, { path, name: baseName(path), config: null, readOnly: false, ensureDir: null });
   markSaved(doc, snapshot);
   await loadLanguage(doc);
@@ -624,8 +656,33 @@ function replaceContent(doc, text) {
   if (splitId === doc.id) secondary.setState(secondaryState(doc));
 }
 
-export async function checkExternalChanges() {
-  const tracked = allDocs().filter((d) => d.path && d.mtime);
+let checking = Promise.resolve();
+
+/** `only` (rutas en minúsculas) limita la comprobación. Las llamadas van en fila. */
+export function checkExternalChanges(only) {
+  checking = checking.catch(() => {}).then(() => compareWithDisk(only));
+  return checking;
+}
+
+/** Descarta lo que haya en el editor y vuelve a leer el archivo (tras restaurar una tarea). */
+export async function reloadFromDisk(path) {
+  const doc = allDocs().find((d) => d.path?.toLowerCase() === path.toLowerCase());
+  if (!doc) return;
+  const data = await invoke('read_file', { path: doc.path });
+  replaceContent(doc, data.text);
+  Object.assign(doc, { saved: doc.state.doc, mtime: data.mtime, crlf: data.crlf, bom: data.bom, encoding: data.encoding, warnedMtime: null });
+  emit('content');
+}
+
+/** Cierra un documento sin preguntar: su archivo se acaba de retirar a propósito. */
+export function discard(path) {
+  const doc = allDocs().find((d) => d.path?.toLowerCase() === path.toLowerCase());
+  if (doc) drop(doc.id);
+}
+
+async function compareWithDisk(only) {
+  const wanted = only && new Set(only);
+  const tracked = allDocs().filter((d) => d.path && d.mtime && (!wanted || wanted.has(d.path.toLowerCase())));
   if (!tracked.length) return;
   const times = await invoke('stat_files', { paths: tracked.map((d) => d.path) });
   for (const [index, doc] of tracked.entries()) {
@@ -638,7 +695,7 @@ export async function checkExternalChanges() {
     } else if (!isDirty(doc)) {
       const data = await invoke('read_file', { path: doc.path });
       replaceContent(doc, data.text);
-      Object.assign(doc, { saved: doc.state.doc, mtime: data.mtime, crlf: data.crlf, bom: data.bom, warnedMtime: null });
+      Object.assign(doc, { saved: doc.state.doc, mtime: data.mtime, crlf: data.crlf, bom: data.bom, encoding: data.encoding, warnedMtime: null });
     } else if (doc.warnedMtime !== time) {
       doc.warnedMtime = time;
       toast(`EXTERNAL CHANGES IN ${doc.name.toUpperCase()}`);
@@ -756,7 +813,7 @@ export function applySettings(next) {
   root.style.setProperty('--editor-line-height', String(settings.lineHeight ?? 1.7));
   root.style.setProperty('--editor-ruler', `${settings.ruler || 0}ch`);
   root.toggleAttribute('data-ruler', Boolean(settings.ruler));
-  const effectsFor = (doc) => [compartments.wrap.reconfigure(settings.wordWrap ? EditorView.lineWrapping : []), indentFor(doc)];
+  const effectsFor = (doc) => [compartments.wrap.reconfigure(settings.wordWrap ? EditorView.lineWrapping : []), indentFor(doc), compartments.visuals.reconfigure(visualExtensions(settings))];
   for (const doc of allDocs()) {
     const target = targetFor(doc);
     target.dispatch(target.state.update({ effects: effectsFor(doc) }));
@@ -853,6 +910,6 @@ export function updateStatus() {
   const crumbs = breadcrumb(view.state);
   $('buffer-status').textContent = `${(serverLabel(doc) ?? doc.languageName).toUpperCase()} · ${position}` + (doc.readOnly ? ' · READ ONLY' : '') + (crumbs ? ` · ${crumbs}` : '');
   $('status-language').textContent = doc.languageName.toUpperCase();
-  $('status-encoding').textContent = `UTF-8${doc.bom ? ' BOM' : ''} · ${doc.crlf ? 'CRLF' : 'LF'}`;
+  $('status-encoding').textContent = `${doc.encoding.toUpperCase()}${doc.bom ? ' BOM' : ''} · ${doc.crlf ? 'CRLF' : 'LF'}`;
 }
 
